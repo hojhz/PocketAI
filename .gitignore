@@ -1,0 +1,54 @@
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+**/build/
+**/target/
+**/.cxx/
+.cxx/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.tooling/
+.gradle-chatvm/
+
+# Local machine files
+local.properties
+*.log
+__pycache__/
+*.pyc
+
+# Model weights are never committed (import via SAF at runtime)
+*.gguf
+*.ggml
+*.safetensors
+*.onnx
+*.bin
+*.tar.bz2
+*.wav
+models/*
+!models/README.md
+
+# llama.cpp is a git submodule; its checkout is not part of the main tree
+native/llama/llama.cpp/
+
+# Downloaded/staged prebuilt runtimes (verify and fetch via scripts/)
+native/prebuilt/
+
+# Signing material
+*.jks
+*.keystore
+keystore.properties
+
+# Local release artifacts and internal handoff notes (never publish)
+*.apk
+*.aab
+*.idsig
+dist/
+HANDOFF.md
+
+# OS litter
+.DS_Store
+Thumbs.db

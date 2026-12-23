@@ -1,0 +1,10 @@
+[package]
+name = "pocketmoe_llama"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+name = "pocketmoe_llama"
+crate-type = ["cdylib"]
+
+[dependencies]

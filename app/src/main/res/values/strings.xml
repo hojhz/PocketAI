@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PocketAI</string>
+
+    <!-- 通用错误前缀 -->
+    <string name="error_import_failed">导入失败：%1$s</string>
+    <string name="error_export_failed">导出失败：%1$s</string>
+    <string name="error_load_failed">加载失败：%1$s</string>
+    <string name="error_save_failed">保存失败：%1$s</string>
+    <string name="error_delete_failed">删除失败：%1$s</string>
+    <string name="error_synthesis_failed">合成失败：%1$s</string>
+
+    <!-- 设置页 -->
+    <string name="settings_value_int">%1$d</string>
+    <string name="settings_value_decimal">%1$.2f</string>
+
+    <!-- 基准页 -->
+    <string name="benchmark_stability_no_samples">尚无有效 tok/s 样本</string>
+    <string name="benchmark_samples_count">%1$d / 5</string>
+    <string name="benchmark_select_model_first">先在「模型」页导入并选择 GGUF 模型</string>
+    <string name="benchmark_failed">基准失败：%1$s</string>
+
+    <!-- 模型页 -->
+    <string name="models_mirror_toggle_label">优先使用国内镜像（ModelScope / hf-mirror / gh-proxy）</string>
+    <string name="models_uncensored_label">无限制（Abliterated）</string>
+    <string name="models_downloaded_verified">已下载并校验 %1$s（SHA-256 %2$s…）</string>
+    <string name="models_voice_downloaded">已下载并配置 %1$s，可在「声音设置」中使用</string>
+    <string name="models_voice_download_progress">%1$s%2$s</string>
+    <string name="models_paused_partial">已暂停，已有 %1$s，可继续下载</string>
+    <string name="models_custom_download_status">%1$s · %2$s</string>
+    <string name="models_custom_download_failed">%1$s 下载失败：%2$s</string>
+    <string name="models_invalid_link">下载链接无效：%1$s</string>
+    <string name="models_importing_sha">正在导入并计算 SHA-256…</string>
+    <string name="models_selected">已选择 %1$s</string>
+    <string name="models_deleted">已删除 %1$s</string>
+    <string name="models_importing_progress">正在导入并校验 · %1$d MB</string>
+    <string name="models_imported">已导入 %1$s（%2$.1f MB）</string>
+
+    <!-- 声音设置页 -->
+    <string name="tts_speed_label">语速  %1$.2f×</string>
+    <string name="tts_steps_label">采样步数  %1$d</string>
+    <string name="tts_model_summary">%1$.0f MB · %2$s · %3$s</string>
+    <string name="tts_reference_ready">参考音频已就绪</string>
+    <string name="tts_reference_needed">需要导入参考音频</string>
+    <string name="tts_reference_summary">当前参考：%1$s · 原文 %2$d 字</string>
+    <string name="tts_model_imported">已导入 %1$s（%2$.0f MB）</string>
+    <string name="tts_reference_import_failed">参考音频导入失败：%1$s</string>
+    <string name="tts_importing_progress">正在导入：%1$.0f MB / %2$d 个文件</string>
+    <string name="tts_loading_model">正在加载 %1$s…</string>
+    <string name="tts_model_loaded_metrics">模型加载 %1$d ms · %2$d 线程 · %3$d Hz</string>
+    <string name="tts_import_model_first">请先导入 ZipVoice 模型。</string>
+    <string name="tts_text_too_long">单次合成最多 %1$d 个字符，请分段生成。</string>
+    <string name="tts_reference_wav_missing">请先导入参考 WAV，或使用模型包内自带的参考音频。</string>
+    <string name="tts_running_engine">正在运行 ZipVoice ONNX Runtime…</string>
+    <string name="tts_synthesizing_progress">正在合成… 已生成 %1$.1f 秒音频</string>
+    <string name="tts_synthesis_stopped_metrics">合成已停止 · 已用 %1$d ms</string>
+    <string name="tts_playing_duration">正在播放 %1$.2f 秒音频…</string>
+    <string name="tts_playback_failed">播放失败：%1$s（WAV 仍可导出）</string>
+    <string name="tts_no_reply">对话中还没有可用的 AI 回复。</string>
+    <string name="tts_reply_filled">已填入最近一条 AI 回复，可编辑后再合成。</string>
+    <string name="tts_exporting_wav">正在导出 WAV…</string>
+    <string name="tts_wav_exported">WAV 已导出。</string>
+    <string name="tts_model_deleted">已删除 %1$s。</string>
+
+    <!-- 对话页 -->
+    <string name="chat_restored_messages">已恢复上次会话（%1$d 条）</string>
+    <string name="chat_max_attachments">每条消息最多添加 %1$d 个附件</string>
+    <string name="chat_mmproj_missing">当前模型缺少视觉投影（mmproj）。请在「模型」页下载带视觉投影的 Qwen3.5 模型后再添加图片</string>
+    <string name="chat_image_added">已添加图片，发送时将直接交给 %1$s 识别</string>
+    <string name="chat_attachment_added">已添加附件 %1$s（仅在本机读取）</string>
+    <string name="chat_attachment_add_failed">附件添加失败：%1$s</string>
+    <string name="chat_voice_releasing_text">语音回复：正在释放文本模型并准备 ZipVoice…</string>
+    <string name="chat_voice_loading_zipvoice">语音回复：正在加载 ZipVoice…</string>
+    <string name="chat_voice_synth_progress">%1$s 已生成 %2$.1f 秒</string>
+    <string name="chat_voice_playing_metrics">语音回复：正在播放 · %1$s</string>
+    <string name="chat_voice_playback_done_metrics">语音回复播放完成 · %1$s</string>
+    <string name="chat_voice_generation_failed">生成完成 · 语音失败：%1$s</string>
+</resources>

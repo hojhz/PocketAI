@@ -1,0 +1,640 @@
+package com.pocketmoe.app.ui
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.widget.SwitchCompat
+import androidx.fragment.app.Fragment
+import com.pocketmoe.app.BuildConfig
+import com.pocketmoe.app.R
+import com.pocketmoe.app.appContainer
+import kotlin.math.roundToInt
+
+class SettingsFragment : Fragment() {
+    private lateinit var backendHost: LinearLayout
+    private lateinit var threadsValue: TextView
+    private lateinit var threadsMode: TextView
+    private lateinit var contextField: EditText
+    private lateinit var temperatureField: EditText
+    private lateinit var repeatPenaltyField: EditText
+    private lateinit var minPField: EditText
+    private lateinit var stopStringsField: EditText
+    private lateinit var maxTokensField: EditText
+    private lateinit var promptField: EditText
+    private lateinit var status: TextView
+    private var selectedBackend = "auto"
+    private var threadCount = 4
+
+    private val backendKeys = listOf("auto", "hexagon", "opencl", "cpu")
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View {
+        val ctx = requireContext()
+        val app = ctx.appContainer
+        selectedBackend = app.settings.backendPreference.takeIf { it in backendKeys } ?: "auto"
+        val profile = app.deviceProfile()
+        val preset = app.preset(profile)
+        val presetThreads = preset.threads.coerceIn(1, 4)
+        val memoryGb = (profile.totalRamBytes / (1024.0 * 1024.0 * 1024.0)).roundToInt().coerceAtLeast(1)
+        threadCount = app.settings.threadsOverride.takeIf { it > 0 } ?: presetThreads
+
+        val scroll = ScrollView(ctx).apply {
+            setBackgroundColor(COLOR_BG)
+            isFillViewport = true
+            clipToPadding = false
+        }
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ctx.dp(16), ctx.dp(14), ctx.dp(16), ctx.dp(24))
+        }
+        scroll.addView(
+            root,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        root.addView(
+            ctx.appHeader(
+                kicker = "POCKETMOE",
+                title = "设置",
+                subtitle = "推理、隐私与本机数据",
+                action = ctx.pill("✓ 自动保存", PillTone.GREEN).apply {
+                    setPadding(ctx.dp(11), ctx.dp(7), ctx.dp(11), ctx.dp(7))
+                },
+            ),
+        )
+
+        root.addView(ctx.sectionHeader("推理后端", "NPU FIRST"))
+        backendHost = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(backendHost)
+        rebuildBackendOptions()
+
+        root.addView(ctx.sectionHeader("推理参数", "$memoryGb GB SAFE"))
+        root.addView(ctx.buildParametersCard(presetThreads))
+
+        root.addView(ctx.sectionHeader("系统提示词"))
+        root.addView(ctx.buildSystemPromptCard())
+
+        root.addView(ctx.sectionHeader("联网搜索", "NO API KEY"))
+        root.addView(ctx.buildWebSearchCard())
+
+        status = ctx.label("", 11.5f, COLOR_MUTED).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, ctx.dp(1), 0, ctx.dp(5))
+            text = "修改自动保存 · 推理参数在离开输入框时生效"
+        }
+        root.addView(status)
+        ctx.attachAutoSave()
+
+        root.addView(ctx.sectionHeader("对话语音"))
+        root.addView(ctx.buildSpeechCard())
+
+        root.addView(ctx.sectionHeader("隐私与权限", "OFFLINE"))
+        root.addView(ctx.buildPrivacyCard())
+        root.addView(
+            ctx.label(
+                "PocketMoE ${BuildConfig.VERSION_NAME} · Apache-2.0",
+                10.5f,
+                COLOR_MUTED,
+                bold = true,
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(0, ctx.dp(14), 0, 0)
+                typeface = Typeface.create("monospace", Typeface.BOLD)
+            },
+        )
+        return scroll
+    }
+
+    override fun onPause() {
+        if (::contextField.isInitialized && ::promptField.isInitialized) {
+            saveParameters(showErrors = false)
+        }
+        super.onPause()
+    }
+
+    private fun Context.attachAutoSave() {
+        listOf(contextField, temperatureField, maxTokensField, promptField).forEach { field ->
+            field.setOnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) saveParameters(showErrors = true)
+            }
+        }
+    }
+
+    private fun rebuildBackendOptions() {
+        val ctx = requireContext()
+        backendHost.removeAllViews()
+        val backendCard = ctx.card().apply {
+            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = ctx.dp(14)
+        }
+        backendKeys.forEachIndexed { index, key ->
+            val (title, subtitle) = when (key) {
+                "auto" -> "自动（推荐）" to "Hexagon HTP0 → Adreno OpenCL → CPU"
+                "hexagon" -> "仅 Hexagon NPU" to "HTP0 · 失败时不自动回退"
+                "opencl" -> "仅 Adreno GPU" to "OpenCL · 失败时不自动回退"
+                else -> "仅 CPU" to "兼容性优先 · 速度较慢"
+            }
+            backendCard.addView(
+                ctx.buildBackendRow(
+                    title = title,
+                    subtitle = subtitle,
+                    selected = selectedBackend == key,
+                    recommended = key == "auto",
+                    onClick = {
+                        selectedBackend = key
+                        ctx.appContainer.settings.backendPreference = key
+                        rebuildBackendOptions()
+                        setStatus(
+                            when (key) {
+                                "auto" -> "已保存：优先 Hexagon NPU，失败自动回退"
+                                "hexagon" -> "已保存：仅使用 Hexagon NPU"
+                                "opencl" -> "已保存：仅使用 Adreno OpenCL"
+                                else -> "已保存：仅使用 CPU"
+                            },
+                            COLOR_PRIMARY,
+                        )
+                    },
+                ),
+            )
+            if (index != backendKeys.lastIndex) {
+                backendCard.addDivider(ctx)
+            }
+        }
+        backendHost.addView(backendCard)
+    }
+
+    private fun Context.buildBackendRow(
+        title: String,
+        subtitle: String,
+        selected: Boolean,
+        recommended: Boolean,
+        onClick: () -> Unit,
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(10), dp(11), dp(10), dp(11))
+        background = roundedDrawable(
+            if (selected) COLOR_PRIMARY_SOFT else Color.TRANSPARENT,
+            15f,
+            if (selected) Color.parseColor("#B6D9C8") else null,
+        )
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+
+        addView(
+            TextView(this@buildBackendRow).apply {
+                text = if (selected) "✓" else ""
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                includeFontPadding = false
+                background = roundedDrawable(
+                    if (selected) COLOR_PRIMARY else Color.TRANSPARENT,
+                    100f,
+                    if (selected) null else Color.parseColor("#B6C8BE"),
+                    1.5f,
+                )
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply {
+                    marginEnd = dp(11)
+                }
+            },
+        )
+        val copy = LinearLayout(this@buildBackendRow).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        copy.addView(label(title, 13.5f, COLOR_TEXT, bold = true))
+        copy.addView(
+            label(subtitle, 10.5f, COLOR_MUTED).apply {
+                setPadding(0, dp(3), 0, 0)
+            },
+        )
+        addView(copy)
+        if (recommended) {
+            addView(
+                pill("推荐", PillTone.GREEN).apply {
+                    setPadding(dp(8), dp(4), dp(8), dp(4))
+                },
+            )
+        }
+    }
+
+    private fun Context.buildParametersCard(presetThreads: Int): LinearLayout = card().apply {
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(14)
+        addView(
+            buildParameterRow(
+                title = "上下文长度",
+                subtitle = "0 = 自动（当前档位 ${appContainer.preset().contextTokens}）",
+                field = styledInput().also {
+                    contextField = it
+                    it.inputType = InputType.TYPE_CLASS_NUMBER
+                    it.hint = "0"
+                    it.setText(
+                        this@buildParametersCard.getString(
+                            R.string.settings_value_int,
+                            appContainer.settings.contextSizeOverride,
+                        ),
+                    )
+                },
+            ),
+        )
+        addDivider(this@buildParametersCard)
+        addView(buildThreadsRow(presetThreads))
+        addDivider(this@buildParametersCard)
+        addView(
+            buildParameterRow(
+                title = "Temperature",
+                subtitle = "越低越稳定，越高越发散",
+                field = styledInput().also {
+                    temperatureField = it
+                    it.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    it.hint = "0.70"
+                    it.setText(
+                        this@buildParametersCard.getString(
+                            R.string.settings_value_decimal,
+                            appContainer.settings.temperature,
+                        ),
+                    )
+                },
+            ),
+        )
+        addDivider(this@buildParametersCard)
+        addView(
+            buildParameterRow(
+                title = "最大输出",
+                subtitle = "单次回复 token 上限",
+                field = styledInput().also {
+                    maxTokensField = it
+                    it.inputType = InputType.TYPE_CLASS_NUMBER
+                    it.hint = "512"
+                    it.setText(
+                        this@buildParametersCard.getString(
+                            R.string.settings_value_int,
+                            appContainer.settings.maxTokens,
+                        ),
+                    )
+                },
+            ),
+        )
+        addDivider(this@buildParametersCard)
+        addView(
+            buildParameterRow(
+                title = "Repeat penalty",
+                subtitle = ">1 惩罚重复 token（0.5–2.0）",
+                field = styledInput().also {
+                    repeatPenaltyField = it
+                    it.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    it.hint = "1.10"
+                    it.setText(
+                        this@buildParametersCard.getString(
+                            R.string.settings_value_decimal,
+                            appContainer.settings.repeatPenalty,
+                        ),
+                    )
+                },
+            ),
+        )
+        addDivider(this@buildParametersCard)
+        addView(
+            buildParameterRow(
+                title = "Min-P",
+                subtitle = "0 = 关闭；过滤低于阈值的长尾（0–1）",
+                field = styledInput().also {
+                    minPField = it
+                    it.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    it.hint = "0.05"
+                    it.setText(
+                        this@buildParametersCard.getString(
+                            R.string.settings_value_decimal,
+                            appContainer.settings.minP,
+                        ),
+                    )
+                },
+            ),
+        )
+        addDivider(this@buildParametersCard)
+        addView(label("停止串", 13f, COLOR_TEXT, bold = true).apply {
+            setPadding(dp(4), dp(10), 0, 0)
+        })
+        addView(label("每行一个；生成到这些文本时截断，不显示停止串本身", 10f, COLOR_MUTED).apply {
+            setPadding(dp(4), dp(3), 0, dp(6))
+        })
+        stopStringsField = EditText(this@buildParametersCard).apply {
+            setText(appContainer.settings.stopStrings)
+            hint = "例如：\n---\n</answer>"
+            setHintTextColor(COLOR_SUBTLE)
+            textSize = 12f
+            setTextColor(COLOR_TEXT)
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
+            maxLines = 4
+            includeFontPadding = false
+            setPadding(dp(11), dp(9), dp(11), dp(9))
+            background = roundedDrawable(COLOR_SURFACE_SOFT, 14f, COLOR_LINE)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        addView(stopStringsField)
+    }
+
+    private fun Context.buildParameterRow(
+        title: String,
+        subtitle: String,
+        field: EditText,
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val copy = LinearLayout(this@buildParameterRow).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        copy.addView(label(title, 13f, COLOR_TEXT, bold = true))
+        copy.addView(
+            label(subtitle, 10f, COLOR_MUTED).apply {
+                setPadding(0, dp(3), dp(8), 0)
+            },
+        )
+        addView(copy)
+        addView(field)
+    }
+
+    private fun Context.buildThreadsRow(presetThreads: Int): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val copy = LinearLayout(this@buildThreadsRow).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            copy.addView(label("CPU 线程", 13f, COLOR_TEXT, bold = true))
+            threadsMode = label("", 10f, COLOR_MUTED).apply {
+                setPadding(0, dp(3), dp(8), 0)
+                isClickable = true
+                setOnClickListener {
+                    appContainer.settings.threadsOverride = 0
+                    threadCount = presetThreads
+                    updateThreadControls(presetThreads)
+                    setStatus("线程已恢复为自动档位 $presetThreads", COLOR_PRIMARY)
+                }
+            }
+            copy.addView(threadsMode)
+            addView(copy)
+
+            val stepper = LinearLayout(this@buildThreadsRow).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundedDrawable(COLOR_SURFACE_SOFT, 14f, COLOR_LINE)
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+            }
+            stepper.addView(stepButton("−") {
+                if (threadCount > 1) {
+                    threadCount -= 1
+                    appContainer.settings.threadsOverride = threadCount
+                    updateThreadControls(presetThreads)
+                    setStatus("已设为 $threadCount 线程，下次加载生效", COLOR_PRIMARY)
+                }
+            })
+            threadsValue = label("", 14f, COLOR_TEXT, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(5), dp(8), dp(5))
+                layoutParams = LinearLayout.LayoutParams(dp(34), ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            stepper.addView(threadsValue)
+            stepper.addView(stepButton("+") {
+                if (threadCount < 4) {
+                    threadCount += 1
+                    appContainer.settings.threadsOverride = threadCount
+                    updateThreadControls(presetThreads)
+                    setStatus("已设为 $threadCount 线程，下次加载生效", COLOR_PRIMARY)
+                }
+            })
+            addView(stepper)
+            updateThreadControls(presetThreads)
+        }
+
+    private fun Context.stepButton(text: String, onClick: () -> Unit): TextView =
+        label(text, 17f, COLOR_PRIMARY, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(1), 0, dp(3))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(32))
+        }
+
+    private fun updateThreadControls(presetThreads: Int) {
+        if (!::threadsValue.isInitialized || !::threadsMode.isInitialized) return
+        threadsValue.text = requireContext().getString(R.string.settings_value_int, threadCount)
+        val isAutomatic = requireContext().appContainer.settings.threadsOverride == 0
+        threadsMode.text =
+            if (isAutomatic) "自动档位 $presetThreads · 点击恢复" else "手动 · 自动档位 $presetThreads"
+    }
+
+    private fun Context.styledInput(): EditText =
+        EditText(this).apply {
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(COLOR_TEXT)
+            setHintTextColor(COLOR_SUBTLE)
+            includeFontPadding = false
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = roundedDrawable(COLOR_SURFACE_SOFT, 13f, COLOR_LINE)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            minWidth = dp(86)
+            layoutParams = LinearLayout.LayoutParams(dp(92), dp(42))
+            setSelectAllOnFocus(true)
+        }
+
+    private fun Context.buildWebSearchCard(): LinearLayout = card().apply {
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(14)
+        addView(label("启用联网搜索（免 Key）", 13f, COLOR_TEXT, bold = true))
+        addView(
+            label(
+                "开启后，每次发送会在本机通过 Bing CN / 百度 / DuckDuckGo 搜索，并把查询词和解读到的结果页文本发送到对应网站；关闭时完全本地。",
+                10f,
+                COLOR_MUTED,
+            ).apply { setPadding(0, dp(4), 0, dp(8)) },
+        )
+        addView(
+            SwitchCompat(this@buildWebSearchCard).apply {
+                isChecked = appContainer.settings.webSearchEnabled
+                setOnCheckedChangeListener { _, checked ->
+                    appContainer.settings.webSearchEnabled = checked
+                    setStatus(
+                        if (checked) "联网搜索已开启，下次发送生效" else "联网搜索已关闭",
+                        COLOR_PRIMARY,
+                    )
+                }
+            },
+        )
+    }
+
+    private fun Context.buildSystemPromptCard(): LinearLayout = card().apply {
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(14)
+        addView(label("可选 · 应用于后续新会话", 11f, COLOR_MUTED))
+        promptField = EditText(this@buildSystemPromptCard).apply {
+            setText(appContainer.settings.systemPrompt)
+            hint = "例如：回答尽量简洁，并说明中文技术术语…"
+            setHintTextColor(COLOR_SUBTLE)
+            textSize = 13f
+            setTextColor(COLOR_TEXT)
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 3
+            maxLines = 5
+            includeFontPadding = false
+            setPadding(dp(11), dp(10), dp(11), dp(10))
+            background = roundedDrawable(COLOR_SURFACE_SOFT, 14f, COLOR_LINE)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+        }
+        addView(promptField)
+    }
+
+    private fun Context.buildSpeechCard(): LinearLayout = card().apply {
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(14)
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(iconTile(R.drawable.ic_voice, COLOR_PRIMARY_SOFT, COLOR_PRIMARY, 42))
+        val copy = LinearLayout(this@buildSpeechCard).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        copy.addView(label("AI 回复自动朗读", 13.5f, COLOR_TEXT, bold = true))
+        copy.addView(
+            label(
+                "ZipVoice 在 CPU 上运行；对话中可从右上角进入声音设置。",
+                10.5f,
+                COLOR_MUTED,
+            ).apply { setPadding(0, dp(3), 0, 0) },
+        )
+        addView(copy)
+        val switch = SwitchCompat(this@buildSpeechCard).apply {
+            isChecked = appContainer.settings.ttsAutoSpeak
+            contentDescription = "AI 回复自动朗读"
+            setOnCheckedChangeListener { _, checked ->
+                appContainer.settings.ttsAutoSpeak = checked
+                setStatus(if (checked) "已开启自动语音回复" else "已关闭自动语音回复", COLOR_PRIMARY)
+            }
+        }
+        addView(switch)
+    }
+
+    private fun Context.buildPrivacyCard(): LinearLayout = card().apply {
+        addView(
+            rowBetween(
+                LinearLayout(this@buildPrivacyCard).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(iconTile(R.drawable.ic_shield, COLOR_PRIMARY_SOFT, COLOR_PRIMARY, 42))
+                    val copy = LinearLayout(this@buildPrivacyCard).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(11), 0, dp(8), 0)
+                    }
+                    copy.addView(label("完全离线", 14f, COLOR_TEXT, bold = true))
+                    copy.addView(
+                        label("无网络权限 · 无账号 · 无遥测", 10.5f, COLOR_MUTED).apply {
+                            setPadding(0, dp(3), 0, 0)
+                        },
+                    )
+                    addView(copy)
+                },
+                pill("已启用", PillTone.GREEN),
+            ),
+        )
+        addDivider(this@buildPrivacyCard)
+        addView(
+            label(
+                "AndroidManifest 未声明 INTERNET 权限。模型通过系统文件选择器导入并保存在应用私有目录；设置与对话默认只留在本机。诊断报告仅由你主动导出，默认不包含提示词与对话内容。",
+                11.5f,
+                COLOR_MUTED,
+            ).apply {
+                setLineSpacing(dp(2).toFloat(), 1f)
+            },
+        )
+    }
+
+    private fun saveParameters(showErrors: Boolean = true): Boolean {
+        val ctx = requireContext()
+        val app = ctx.appContainer
+        val contextSize = contextField.text.toString().trim().toIntOrNull() ?: 0
+        val temperature = temperatureField.text.toString().trim().replace(',', '.').toFloatOrNull()
+        val repeatPenalty = repeatPenaltyField.text.toString().trim().replace(',', '.').toFloatOrNull()
+        val minP = minPField.text.toString().trim().replace(',', '.').toFloatOrNull()
+        val maxTokens = maxTokensField.text.toString().trim().toIntOrNull()
+        if (contextSize !in 0..8192) {
+            if (showErrors) {
+                setStatus("上下文长度需在 0–8192 之间", COLOR_ERROR)
+            }
+            return false
+        }
+        if (temperature == null || temperature !in 0f..2f) {
+            if (showErrors) {
+                setStatus("Temperature 需在 0–2 之间", COLOR_ERROR)
+            }
+            return false
+        }
+        if (maxTokens == null || maxTokens !in 1..4096) {
+            if (showErrors) {
+                setStatus("最大输出需在 1–4096 之间", COLOR_ERROR)
+            }
+            return false
+        }
+        if (repeatPenalty == null || repeatPenalty !in 0.5f..2f) {
+            if (showErrors) {
+                setStatus("Repeat penalty 需在 0.5–2.0 之间", COLOR_ERROR)
+            }
+            return false
+        }
+        if (minP == null || minP !in 0f..1f) {
+            if (showErrors) {
+                setStatus("Min-P 需在 0–1 之间", COLOR_ERROR)
+            }
+            return false
+        }
+        app.settings.contextSizeOverride = contextSize
+        app.settings.temperature = temperature
+        app.settings.repeatPenalty = repeatPenalty
+        app.settings.minP = minP
+        app.settings.stopStrings = stopStringsField.text.toString()
+            .split('\n')
+            .map { it.trimEnd('\r') }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+        app.settings.maxTokens = maxTokens
+        app.settings.systemPrompt = promptField.text.toString().trim()
+        app.settings.backendPreference = selectedBackend
+        setStatus("已保存 · 下一次加载推理会话时生效", COLOR_PRIMARY)
+        return true
+    }
+
+    private fun setStatus(message: String, color: Int) {
+        if (::status.isInitialized) {
+            status.text = message
+            status.setTextColor(color)
+        }
+    }
+}

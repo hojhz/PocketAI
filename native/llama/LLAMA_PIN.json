@@ -1,0 +1,10 @@
+{
+  "component": "llama.cpp",
+  "repo": "https://github.com/ggml-org/llama.cpp",
+  "commit": "5f5071831712a1c0b640eaba4223707a25300aec",
+  "archive_url": "https://github.com/ggml-org/llama.cpp/archive/5f5071831712a1c0b640eaba4223707a25300aec.tar.gz",
+  "archive_sha256": "ec0808f689ba988cd4435d50f91a554a5a604b5cae6a4a2b1ba8a3c936b44c4c",
+  "submodule_path": "native/llama/llama.cpp",
+  "license": "MIT"
+}
+

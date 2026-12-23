@@ -1,0 +1,58 @@
+name: Bug 报告
+description: 报告 PocketMoE 的问题（请填写设备、模型、量化、后端、上下文与诊断摘要）
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "请勿附带个人提示词或对话原文。提交前请先看 docs/build.md 的排错章节。"
+  - type: input
+    id: device
+    attributes:
+      label: 设备
+      description: "型号、内存（如 Redmi K100 Pro Max 12GB）"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: 模型
+      description: "模型文件名（如 Qwen3.5-4B）"
+    validations:
+      required: true
+  - type: input
+    id: quantization
+    attributes:
+      label: 量化
+      description: "如 Q4_K_M"
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: 所选/实际后端
+      description: "自动模式请写实际后端；手动模式写所选后端"
+      options: [自动, CPU, OpenCL, Hexagon NPU/HTP, 不确定]
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: 上下文
+      description: "上下文 token 数（如 4096）"
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: 诊断摘要
+      description: "从应用「设备」页复制，或附 benchmark JSON 的摘要（请先预览并移除个人信息）"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+    validations:
+      required: true
+

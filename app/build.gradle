@@ -1,0 +1,237 @@
+apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
+
+def npuRootProperty = providers.gradleProperty('pocketmoeNpuRoot')
+    .orElse("${rootProject.projectDir}/native/prebuilt/llama-b13604")
+def npuRootDir = file(npuRootProperty.get())
+def sherpaOnnxAar = file("${rootProject.projectDir}/native/prebuilt/sherpa-onnx-v2.0.4/sherpa-onnx-2.0.4.aar")
+def npuJniOutputDir = layout.buildDirectory.dir('generated/npuJniLibs').get().asFile
+def npuLibraries = [
+    'libllama.so',
+    'libggml.so',
+    'libggml-base.so',
+    'libggml-cpu.so',
+    'libggml-rpc.so',
+    'libggml-opencl.so',
+    'libggml-hexagon.so',
+    'libmtmd.so',
+    'libggml-htp-v73.so',
+    'libggml-htp-v75.so',
+    'libggml-htp-v79.so',
+    'libggml-htp-v81.so',
+    'libggml-htp-v85.so',
+    'libadreno-opencl-kernels.so',
+]
+
+android {
+    namespace 'com.pocketmoe.app'
+    compileSdk 35
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        applicationId 'com.pocketmoe.app'
+        minSdk 31
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+
+        // v0.1 只支持 arm64-v8a（Android 12+）。
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                cppFlags '-std=c++17'
+                arguments '-DANDROID_STL=c++_shared',
+                          '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('../native/llama/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+
+    flavorDimensions 'runtime'
+    productFlavors {
+        cpu {
+            dimension 'runtime'
+            buildConfigField 'boolean', 'POCKETMOE_HEXAGON_BUILD', 'false'
+        }
+        npu {
+            dimension 'runtime'
+            buildConfigField 'boolean', 'POCKETMOE_HEXAGON_BUILD', 'true'
+            externalNativeBuild {
+                cmake {
+                    arguments "-DPOCKETMOE_LLAMA_PREBUILT_DIR=${npuRootDir.absolutePath.replace('\\', '/')}"
+                }
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // 与 release 同 applicationId / versionName，便于按 docs 的 adb 命令复现
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    packaging {
+        resources.excludes += ['META-INF/*.kotlin_module', 'META-INF/DEPENDENCIES']
+        jniLibs {
+            // FastRPC/HTP must open the DSP skeleton through a real filesystem path.
+            useLegacyPackaging true
+            keepDebugSymbols += [
+                '**/libggml-htp-*.so',
+                '**/libadreno-opencl-kernels.so',
+            ]
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += 'src/main/kotlin'
+        }
+        test {
+            java.srcDirs += 'src/test/kotlin'
+        }
+        npu {
+            jniLibs.srcDirs += npuJniOutputDir.absolutePath
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+tasks.register('syncNpuJniLibs', Sync) {
+    into npuJniOutputDir
+    from(npuRootDir) {
+        include npuLibraries.collect { "lib/${it}" }
+        eachFile { details ->
+            details.path = "arm64-v8a/${details.name}"
+        }
+    }
+    doFirst {
+        if (!npuRootDir.isDirectory()) {
+            throw new GradleException(
+                "Missing Snapdragon llama.cpp package: ${npuRootDir}. " +
+                "Run scripts/fetch-llama-snapdragon.ps1 or pass -PpocketmoeNpuRoot=..."
+            )
+        }
+    }
+}
+
+tasks.register('verifySherpaOnnxAar') {
+    doFirst {
+        if (!sherpaOnnxAar.isFile()) {
+            throw new GradleException(
+                "Missing sherpa-onnx Android AAR: ${sherpaOnnxAar}. " +
+                    "Run scripts/fetch-sherpa-onnx.ps1 first."
+            )
+        }
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn 'verifySherpaOnnxAar'
+}
+
+tasks.matching {
+    it.name.startsWith('merge') &&
+        it.name.contains('Npu') &&
+        it.name.endsWith('JniLibFolders')
+}.configureEach {
+    dependsOn 'syncNpuJniLibs'
+}
+
+tasks.register('assembleUnifiedDebug', Copy) {
+    group = 'build'
+    description = 'Package one arm64 debug APK containing Hexagon NPU, Adreno OpenCL, and CPU fallback.'
+    dependsOn 'assembleNpuDebug'
+    from(layout.buildDirectory.file('outputs/apk/npu/debug/app-npu-debug.apk'))
+    into(layout.buildDirectory.dir('outputs/apk/unified/debug'))
+    rename { 'app-unified-debug.apk' }
+}
+
+tasks.register('assembleUnifiedRelease', Copy) {
+    group = 'build'
+    description = 'Package one arm64 unsigned release APK containing Hexagon NPU, Adreno OpenCL, and CPU fallback.'
+    dependsOn 'assembleNpuRelease'
+    from(layout.buildDirectory.file('outputs/apk/npu/release/app-npu-release-unsigned.apk'))
+    into(layout.buildDirectory.dir('outputs/apk/unified/release'))
+    rename { 'app-unified-release-unsigned.apk' }
+}
+
+def pocketmoePython = providers.gradleProperty('pocketmoePython').orElse('python').get()
+
+// Rust JNI bridge (native/rust/pocketmoe_llama): built per variant and exposed
+// as generated jniLibs. The C++ bridge was removed from native/llama/CMakeLists.txt.
+// For the cpu flavor the Rust library needs libllama.so from the CMake build
+// first, hence the externalNativeBuild dependency.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def variantName = variant.name
+        def capName = variantName.substring(0, 1).toUpperCase() + variantName.substring(1)
+        def buildType = variant.buildType
+        def buildTypeName = buildType.substring(0, 1).toUpperCase() + buildType.substring(1)
+        def flavorName = variant.flavorName ?: variantName.substring(0, Math.max(0, variantName.length() - buildType.length()))
+        def rustOutputDir = layout.buildDirectory.dir("generated/rustJni/${variantName}")
+        // AGP's jniLibs merger only registers static source dirs that exist at
+        // configuration time; create it up front so clean builds include it.
+        rustOutputDir.get().asFile.mkdirs()
+        def rustTask = tasks.register("buildRustNative${capName}", Exec) {
+            workingDir rootProject.projectDir
+            commandLine pocketmoePython, rootProject.file('scripts/build-rust-native.py').absolutePath,
+                '--flavor', flavorName,
+                '--build-type', buildTypeName,
+                '--out', rustOutputDir.get().asFile.absolutePath
+        }
+        if (flavorName == 'cpu') {
+            rustTask.configure { dependsOn "externalNativeBuild${capName}" }
+        }
+        variant.sources.jniLibs?.addStaticSourceDirectory(rustOutputDir.get().asFile.absolutePath)
+        tasks.matching { it.name == "merge${capName}JniLibFolders" }.configureEach {
+            dependsOn rustTask
+        }
+    }
+}
+
+dependencies {
+    implementation files(sherpaOnnxAar)
+    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.activity:activity-ktx:1.9.3'
+    implementation 'androidx.fragment:fragment-ktx:1.8.4'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.6.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    implementation 'org.apache.commons:commons-compress:1.21'
+
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+}

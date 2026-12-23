@@ -1,0 +1,8 @@
+{
+  "tweaks": [
+    { "id": "brand", "label": "主色", "var": "--brand", "type": "color", "value": "#1b7a55" },
+    { "id": "radius", "label": "圆角基准", "var": "--radius-base", "min": 0, "max": 28, "step": 1, "unit": "px", "value": 14 },
+    { "id": "density", "label": "留白", "var": "--density", "min": 0.85, "max": 1.2, "step": 0.01, "value": 1 },
+    { "id": "font", "label": "字号", "var": "--font-scale", "min": 0.9, "max": 1.12, "step": 0.01, "value": 1 }
+  ]
+}

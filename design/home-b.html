@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>方向 B · 白昼</title>
+<style>
+:root{
+  /* 可调参数（右侧「微调」滑块会改这 4 个） */
+  --brand:#1b7a55;
+  --radius-base:14px;
+  --density:1;
+  --font-scale:1;
+
+  /* 白底 + 绿色主色 */
+  --bg:#f4f6f3;
+  --surface:#ffffff;
+  --ink:#121915;
+  --muted:#5c6a61;
+  --line:rgba(18,25,21,.09);
+  --line-strong:rgba(18,25,21,.16);
+  --acc:var(--brand);
+  --acc-ink:#ffffff;
+  --glow:color-mix(in oklab,var(--brand) 15%,transparent);
+  --brand-tint:color-mix(in oklab,var(--brand) 9%,#ffffff);
+  --brand-line:color-mix(in oklab,var(--brand) 24%,transparent);
+  --user-ink:#10231a;
+  --bubble-ink:#1e2a24;
+  --bubble-strong:#0b130f;
+  --chip-bg:rgba(18,25,21,.045);
+  --hover:rgba(18,25,21,.05);
+  --track:rgba(18,25,21,.09);
+  --code-bg:#edf1ee;
+  --card-1:#ffffff;
+  --card-2:#f6f8f6;
+  --ring-bg:#ffffff;
+  --ring-line:rgba(18,25,21,.08);
+  --glass:rgba(255,255,255,.88);
+  --nav-bg:rgba(255,255,255,.9);
+  --dock-fade:rgba(244,246,243,.85);
+  --shadow-card:inset 0 1px 0 rgba(255,255,255,.9), 0 20px 36px -28px rgba(18,25,21,.45);
+  --shadow-glass:inset 0 1px 0 rgba(255,255,255,.9), 0 18px 40px -26px rgba(18,25,21,.45);
+  --shadow-nav:0 18px 34px -24px rgba(18,25,21,.4);
+  --shadow-bubble:0 10px 24px -22px rgba(18,25,21,.5);
+  --send-shadow:0 10px 20px -12px color-mix(in oklab, var(--brand) 60%, transparent);
+
+  --sans:"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei",system-ui,sans-serif;
+  --mono:ui-monospace,"JetBrains Mono","SF Mono","Cascadia Mono","Roboto Mono",Menlo,Consolas,monospace;
+  --fs-body:calc(15px * var(--font-scale));
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden;
+  background-color:var(--bg);
+  background-image:radial-gradient(120% 55% at 50% 0%,var(--glow),transparent 62%);
+  color:var(--ink);font-family:var(--sans);font-size:var(--fs-body);line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+h1,p{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+input{font:inherit}
+svg{display:block}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+/* 状态栏 */
+.statusbar{flex:0 0 54px;height:54px;padding:0 26px 0 32px;display:flex;align-items:center;justify-content:space-between;color:var(--ink)}
+.sb-time{font-size:15px;font-weight:600;letter-spacing:.01em}
+.sb-icons{display:flex;align-items:center;gap:6px}
+
+/* 顶栏 */
+.top{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 16px 10px}
+.brand{display:flex;flex-direction:column;gap:1px;min-width:0}
+.brand b{font-size:calc(17px * var(--font-scale));font-weight:700;letter-spacing:-.01em;line-height:1.2;white-space:nowrap}
+.brand span{font-size:calc(10px * var(--font-scale));color:var(--muted);letter-spacing:.02em;line-height:1.3}
+.model{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 10px 0 12px;border-radius:calc(var(--radius-base) * 1.35);background:var(--chip-bg);border:1px solid var(--line);color:var(--ink);font-size:calc(12px * var(--font-scale));font-weight:600;line-height:1;white-space:nowrap;flex:0 0 auto}
+.model .dot{width:6px;height:6px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px var(--acc);flex:0 0 auto}
+.model svg{width:15px;height:15px;color:var(--muted);flex:0 0 auto}
+
+/* 引擎卡 */
+.engine{flex:0 0 auto;margin:0 16px;padding:calc(9px * var(--density)) 14px;display:grid;grid-template-columns:92px minmax(0,1fr);gap:13px;align-items:center;border-radius:calc(var(--radius-base) * 1.75);background:linear-gradient(180deg,var(--card-1),var(--card-2));border:1px solid var(--line);box-shadow:var(--shadow-card);position:relative;overflow:hidden}
+.engine::after{content:"";position:absolute;right:-44px;top:-64px;width:150px;height:150px;border-radius:50%;background:var(--glow);filter:blur(20px);opacity:.55;pointer-events:none}
+.ring{position:relative;width:92px;height:92px;border-radius:50%;background:conic-gradient(var(--acc) 0deg 252deg,var(--track) 252deg 360deg);display:grid;place-items:center;filter:drop-shadow(0 0 10px var(--glow))}
+.ring::before{content:"";position:absolute;inset:7px;border-radius:50%;background:var(--ring-bg);box-shadow:inset 0 0 0 1px var(--ring-line)}
+.ring-in{position:relative;text-align:center;line-height:1}
+.ring-in b{display:block;font-size:calc(21px * var(--font-scale));font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.ring-in span{display:block;margin-top:4px;font-family:var(--mono);font-size:calc(10px * var(--font-scale));color:var(--muted);letter-spacing:.04em;white-space:nowrap}
+.m{display:flex;flex-direction:column;gap:calc(8px * var(--density));min-width:0;position:relative;z-index:1}
+.m-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-family:var(--mono);font-size:calc(10px * var(--font-scale));line-height:1.2;color:var(--muted);letter-spacing:.02em;white-space:nowrap}
+.m-head .who{color:var(--acc);font-weight:600}
+.m-row .mr-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px;font-size:calc(11px * var(--font-scale));color:var(--muted);line-height:1.2;white-space:nowrap}
+.m-row .mr-top b{font-family:var(--mono);font-weight:500;font-size:calc(11px * var(--font-scale));color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:4px;border-radius:4px;background:var(--track);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:4px;background:var(--acc)}
+
+/* 对话记录 */
+.transcript{flex:1 1 auto;min-height:0;overflow-y:auto;padding:calc(10px * var(--density)) 16px calc(6px * var(--density));display:flex;flex-direction:column;gap:calc(11px * var(--density))}
+.note{align-self:center;font-size:calc(10px * var(--font-scale));color:var(--muted);padding:4px 11px;border-radius:999px;background:var(--chip-bg);border:1px solid var(--line);letter-spacing:.02em;line-height:1.4}
+.msg-user{align-self:flex-end;max-width:84%;background:var(--brand-tint);border:1px solid var(--brand-line);border-radius:calc(var(--radius-base) * 1.3) calc(var(--radius-base) * 1.3) calc(var(--radius-base) * .35) calc(var(--radius-base) * 1.3);padding:calc(10px * var(--density)) 14px;font-size:var(--fs-body);line-height:1.55;color:var(--user-ink)}
+.msg-ai{display:flex;flex-direction:column;gap:6px}
+.ai-row{display:flex;align-items:flex-start;gap:8px}
+.ai-ava{flex:0 0 28px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--glow);border:1px solid var(--brand-line);color:var(--acc);margin-top:2px}
+.ai-ava svg{width:15px;height:15px}
+.ai-bubble{max-width:calc(100% - 36px);min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:calc(var(--radius-base) * 1.3) calc(var(--radius-base) * 1.3) calc(var(--radius-base) * 1.3) calc(var(--radius-base) * .4);padding:calc(10px * var(--density)) 13px;font-size:var(--fs-body);line-height:1.7;color:var(--bubble-ink);box-shadow:var(--shadow-bubble)}
+.ai-bubble p{margin:0 0 7px}
+.ai-bubble p:last-child{margin-bottom:0}
+.ai-bubble strong{color:var(--bubble-strong);font-weight:600}
+.ai-bubble code{font-family:var(--mono);font-size:calc(12px * var(--font-scale));background:var(--code-bg);border-radius:4px;padding:1px 4px;white-space:nowrap}
+.ai-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding-left:36px;font-family:var(--mono);font-size:calc(10px * var(--font-scale));color:var(--muted);letter-spacing:.02em;line-height:1.4}
+.ai-meta .who{color:var(--acc);font-weight:600}
+.ai-meta i{width:3px;height:3px;border-radius:50%;background:var(--muted);opacity:.6;display:inline-block}
+
+/* 操作与输入 */
+.actions{flex:0 0 auto;display:flex;align-items:center;gap:2px;padding:0 16px 2px}
+.ghost{display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:0 10px;border-radius:999px;color:var(--muted);font-size:calc(12px * var(--font-scale));border:1px solid transparent;white-space:nowrap;transition:background-color .15s ease,color .15s ease}
+.ghost:hover{background:var(--hover);color:var(--ink)}
+.ghost svg{width:14px;height:14px}
+.actions .params{margin-left:auto;font-family:var(--mono);font-size:calc(10px * var(--font-scale));color:var(--muted);letter-spacing:.02em;white-space:nowrap}
+.composer{flex:0 0 auto;margin:0 16px 8px;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:8px;border-radius:calc(var(--radius-base) * 1.9);background:var(--glass);border:1px solid var(--line-strong);box-shadow:var(--shadow-glass);backdrop-filter:blur(16px)}
+.field{flex:1 1 auto;min-width:0;height:44px;border:0;outline:0;background:transparent;color:var(--ink);font-size:var(--fs-body)}
+.field::placeholder{color:var(--muted)}
+.send{flex:0 0 44px;width:44px;height:44px;border-radius:50%;background:#fff;color:var(--brand);border:1px solid var(--brand-line);display:grid;place-items:center;box-shadow:0 6px 14px -10px rgba(18,25,21,.35);transition:transform .12s ease,background-color .15s ease}
+.send:hover{background:var(--brand-tint)}
+.send:active{transform:scale(.94)}
+.send svg{width:20px;height:20px}
+
+/* 底部悬浮导航 */
+.dock{flex:0 0 auto;padding:6px 0 34px;background:linear-gradient(180deg,transparent,var(--dock-fade) 45%)}
+.nav{margin:0 16px;height:56px;padding:0 6px;display:grid;grid-template-columns:repeat(5,1fr);align-items:center;border-radius:calc(var(--radius-base) * 1.9);background:var(--nav-bg);border:1px solid var(--line);backdrop-filter:blur(18px);box-shadow:var(--shadow-nav)}
+.tab{height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:calc(10px * var(--font-scale));line-height:1.2;color:var(--muted);border-radius:calc(var(--radius-base) * 1.1)}
+.tab svg{width:19px;height:19px}
+.tab.on{color:var(--acc);background:var(--hover)}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<header class="statusbar" aria-hidden="true">
+  <span class="sb-time">9:41</span>
+  <span class="sb-icons">
+    <svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg>
+    <svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.3a9.5 9.5 0 0 1 13 0"/><path d="M4 7.1a6 6 0 0 1 8 0"/><circle cx="8" cy="10" r="1.3" fill="currentColor" stroke="none"/></svg>
+    <svg width="27" height="12" viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.2" fill="none" stroke="currentColor" stroke-opacity=".4"/><rect x="2" y="2" width="17" height="8" rx="1.8" fill="currentColor"/><path d="M25 4v4c.8-.3 1.4-1.1 1.4-2s-.6-1.7-1.4-2z" fill="currentColor" fill-opacity=".4"/></svg>
+  </span>
+</header>
+
+<header class="top">
+  <div class="brand">
+    <b>PocketMoE</b>
+    <span>本地推理 · 12G</span>
+  </div>
+  <button class="model" type="button"><span class="dot" aria-hidden="true"></span>Qwen3.5-4B<svg aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-down-outline"></use></svg></button>
+</header>
+
+<section class="engine" aria-label="引擎状态">
+  <div class="ring" role="img" aria-label="解码速度 18.4 tok/s">
+    <div class="ring-in"><b>18.4</b><span>tok/s</span></div>
+  </div>
+  <div class="m">
+    <div class="m-head"><span class="who">Hexagon NPU</span><span>HTP0 · Q4_K_M</span></div>
+    <div class="m-row">
+      <div class="mr-top"><span>上下文</span><b>1,024 / 4,096</b></div>
+      <div class="bar"><i style="width:25%"></i></div>
+    </div>
+    <div class="m-row">
+      <div class="mr-top"><span>内存预算</span><b>3.2 / 7.0 GB</b></div>
+      <div class="bar"><i style="width:46%"></i></div>
+    </div>
+    <div class="m-row">
+      <div class="mr-top"><span>温度</span><b>38°C · 正常</b></div>
+    </div>
+  </div>
+</section>
+
+<main class="transcript" aria-label="会话记录">
+  <span class="note">已恢复上次会话 · 2 条</span>
+
+  <article class="msg-user">Q4_K_M 和 Q5_K_M 怎么选？我的手机是 12 GB 内存。</article>
+
+  <article class="msg-ai">
+    <div class="ai-row">
+      <span class="ai-ava" aria-hidden="true"><svg><use href="icons.svg#ic-tabler-cpu-outline"></use></svg></span>
+      <div class="ai-bubble">
+        <p><strong>先看可用内存，再看量化档。</strong>Q4_K_M 大约 2.6 GB，12 GB 机型放得下；4096 上下文下，KV cache 还有余量。</p>
+        <p>Q5_K_M 精度更高，体积大约多 20%，会挤占 <code>KV cache</code> 的空间。</p>
+        <p>建议先用 Q4_K_M 跑一轮基准：看 TTFT、tok/s 和峰值 PSS。温度正常、内存峰值低于 5.5 GB 时，再试 Q5_K_M。</p>
+      </div>
+    </div>
+    <div class="ai-meta"><span class="who">PocketMoE</span><i></i><span>14:02</span><i></i><span>Hexagon NPU</span><i></i><span>18.4 tok/s</span><i></i><span>1,024 / 4,096 ctx</span></div>
+  </article>
+</main>
+
+<div class="actions">
+  <button class="ghost" type="button"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-player-stop-outline"></use></svg>停止</button>
+  <button class="ghost" type="button"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-trash-outline"></use></svg>清空会话</button>
+  <span class="params">temp 0.7 · max 512</span>
+</div>
+
+<footer class="composer">
+  <input class="field" type="text" placeholder="输入消息…" aria-label="输入消息">
+  <button class="send" type="button" aria-label="发送"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-arrow-up-outline"></use></svg></button>
+</footer>
+
+<div class="dock">
+  <nav class="nav" aria-label="主导航">
+    <a class="tab on" href="home-b.html" aria-current="page"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-message-outline"></use></svg>对话</a>
+    <a class="tab" href="models-b.html"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-package-outline"></use></svg>模型</a>
+    <a class="tab" href="device-b.html"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg>设备</a>
+    <a class="tab" href="benchmark-b.html"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg>基准</a>
+    <a class="tab" href="settings-b.html"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-settings-outline"></use></svg>设置</a>
+  </nav>
+</div>
+
+</body>
+</html>

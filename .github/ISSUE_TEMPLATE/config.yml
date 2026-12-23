@@ -1,0 +1,6 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 隐私说明
+    url: https://github.com/pocketmoe/PocketMoE/blob/main/docs/privacy.md
+    about: 阅读 PocketMoE 的隐私说明
+

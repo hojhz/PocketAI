@@ -1,0 +1,100 @@
+NDK clang record-layout dump for the pinned llama.cpp headers.
+Command (from the repository root):
+
+  <ANDROID_NDK>/toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe ^
+    --target=aarch64-linux-android31 -std=c++17 ^
+    -I native/llama/llama.cpp/include -I native/llama/llama.cpp/ggml/include ^
+    -Xclang -fdump-record-layouts -fsyntax-only native/rust/pocketmoe_llama/tools/probe.cpp
+
+Relevant output (stderr):
+
+*** Dumping AST Record Layout
+         0 | struct llama_model_params
+         0 |   ggml_backend_dev_t * devices
+         8 |   const struct llama_model_tensor_buft_override * tensor_buft_overrides
+        16 |   int32_t n_gpu_layers
+        20 |   enum llama_split_mode split_mode
+        24 |   enum llama_load_mode load_mode
+        28 |   enum llama_lazy_mode lazy_mode
+        32 |   int32_t main_gpu
+        40 |   const float * tensor_split
+        48 |   llama_progress_callback progress_callback
+        56 |   void * progress_callback_user_data
+        64 |   const struct llama_model_kv_override * kv_overrides
+        72 |   _Bool vocab_only
+        73 |   _Bool check_tensors
+        74 |   _Bool use_extra_bufts
+        75 |   _Bool no_host
+        76 |   _Bool no_alloc
+        77 |   _Bool load_mtp
+           | [sizeof=80, dsize=80, align=8,
+           |  nvsize=80, nvalign=8]
+
+*** Dumping AST Record Layout
+         0 | struct llama_context_params
+         0 |   uint32_t n_ctx
+         4 |   uint32_t n_batch
+         8 |   uint32_t n_ubatch
+        12 |   uint32_t n_seq_max
+        16 |   uint32_t n_rs_seq
+        20 |   uint32_t n_outputs_max
+        24 |   uint32_t n_outputs_max_per_seq
+        28 |   int32_t n_threads
+        32 |   int32_t n_threads_batch
+        36 |   enum llama_context_type ctx_type
+        40 |   enum llama_rope_scaling_type rope_scaling_type
+        44 |   enum llama_pooling_type pooling_type
+        48 |   enum llama_attention_type attention_type
+        52 |   enum llama_flash_attn_type flash_attn_type
+        56 |   float rope_freq_base
+        60 |   float rope_freq_scale
+        64 |   float yarn_ext_factor
+        68 |   float yarn_attn_factor
+        72 |   float yarn_beta_fast
+        76 |   float yarn_beta_slow
+        80 |   uint32_t yarn_orig_ctx
+        88 |   ggml_backend_sched_eval_callback cb_eval
+        96 |   void * cb_eval_user_data
+       104 |   enum ggml_type type_k
+       108 |   enum ggml_type type_v
+       112 |   size_t moe_cache_size
+       120 |   float moe_cache_cpu_share
+       128 |   const char * kv_offload_dir
+       136 |   ggml_abort_callback abort_callback
+       144 |   void * abort_callback_data
+       152 |   _Bool embeddings
+       153 |   _Bool offload_kqv
+       154 |   _Bool no_perf
+       155 |   _Bool op_offload
+       156 |   _Bool swa_full
+       157 |   _Bool kv_unified
+       160 |   struct llama_sampler_seq_config * samplers
+       168 |   size_t n_samplers
+       176 |   struct llama_context * ctx_other
+           | [sizeof=184, dsize=184, align=8,
+           |  nvsize=184, nvalign=8]
+
+*** Dumping AST Record Layout
+         0 | struct llama_sampler_chain_params
+         0 |   _Bool no_perf
+           | [sizeof=1, dsize=1, align=1,
+           |  nvsize=1, nvalign=1]
+
+*** Dumping AST Record Layout
+         0 | struct llama_chat_message
+         0 |   const char * role
+         8 |   const char * content
+           | [sizeof=16, dsize=16, align=8,
+           |  nvsize=16, nvalign=8]
+
+These numbers are asserted at compile time in src/ffi.rs
+(size_of and offset_of).
+
+JNI table check: `struct JNINativeInterface` in NDK jni.h was parsed and
+cross-checked with clang -fdump-record-layouts: sizeof == 1864 (233 slots of
+8 bytes). Verified offsets: ExceptionClear=136 (slot 17), DeleteLocalRef=184
+(slot 23), NewString=1304 (slot 163), GetStringLength=1312 (slot 164),
+GetStringChars=1320 (slot 165), ReleaseStringChars=1328 (slot 166),
+GetArrayLength=1368 (slot 171), GetObjectArrayElement=1384 (slot 173),
+NewByteArray=1408 (slot 176), SetByteArrayRegion=1664 (slot 208),
+SetIntArrayRegion=1688 (slot 211), ExceptionCheck=1824 (slot 228).

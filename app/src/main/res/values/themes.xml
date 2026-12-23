@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PocketMoE" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/pocket_primary</item>
+        <item name="colorPrimaryDark">@color/pocket_primary_dark</item>
+        <item name="colorAccent">@color/pocket_accent</item>
+        <item name="android:statusBarColor">@color/pocket_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/pocket_bg</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">@color/pocket_bg</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorControlActivated">@color/pocket_primary</item>
+    </style>
+</resources>
+

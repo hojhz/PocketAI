@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>方向 C · 页边</title>
+<style>
+:root{
+  /* 可调参数（右侧「微调」滑块会改这 4 个） */
+  --brand:#1b7a55;
+  --radius-base:14px;
+  --density:1;
+  --font-scale:1;
+
+  --paper:#fbfaf5;
+  --bg:#e9ece7;
+  --ink:#17211d;
+  --muted:#5c6a62;
+  --line:#d6dcd4;
+  --line-strong:#b3bfb6;
+  --tint:#e9f0ea;
+  --brand-ink:#0f5d3c;
+  --seal:#ad371f;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif;
+  --sans:"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono","Roboto Mono",Menlo,Consolas,monospace;
+  --r:calc(var(--radius-base) * .8);
+  --fs-body:calc(15px * var(--font-scale));
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden;
+  background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:var(--fs-body);line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+h1,p{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+input{font:inherit}
+svg{display:block}
+:focus-visible{outline:2px solid var(--brand-ink);outline-offset:2px}
+
+/* 状态栏 */
+.statusbar{flex:0 0 54px;height:54px;padding:0 26px 0 32px;display:flex;align-items:center;justify-content:space-between;color:var(--ink)}
+.sb-time{font-size:15px;font-weight:600;letter-spacing:.01em}
+.sb-icons{display:flex;align-items:center;gap:6px}
+
+/* 刊头：书名 + 日期 + 印章 */
+.masthead{flex:0 0 auto;padding:2px 20px 0}
+.mast-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.brand{display:flex;align-items:baseline;gap:6px;flex:0 0 auto;font-family:var(--serif);font-size:calc(18px * var(--font-scale));font-weight:600;letter-spacing:0;line-height:1.2}
+.brand small{font-family:var(--mono);font-size:calc(11px * var(--font-scale));color:var(--muted);letter-spacing:.08em;font-weight:400}
+.seal{flex:0 0 auto;width:34px;height:34px;border:1.5px solid var(--seal);border-radius:3px;color:var(--seal);display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--serif);font-size:11px;font-weight:600;line-height:1.05;transform:rotate(-3deg);opacity:.92}
+.headline{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:8px}
+.headline h1{font-family:var(--serif);font-size:calc(30px * var(--font-scale));font-weight:600;letter-spacing:.03em;line-height:1.15}
+.dateline{text-align:right;font-size:calc(11px * var(--font-scale));color:var(--muted);line-height:1.55;padding-bottom:3px;white-space:nowrap}
+.rule{height:1px;background:var(--line-strong);margin-top:10px}
+.statusline{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0 0;font-size:calc(11px * var(--font-scale));color:var(--muted);line-height:1.4}
+.statusline .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--brand);margin-right:6px;vertical-align:1px}
+.statusline .mono{font-family:var(--mono);font-size:calc(11px * var(--font-scale));letter-spacing:.03em;white-space:nowrap}
+
+/* 正文：页边竖线 + 逐条圆点 */
+.convo{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;padding:calc(18px * var(--density)) 20px calc(10px * var(--density)) 42px;display:flex;flex-direction:column;gap:calc(16px * var(--density))}
+.convo::before{content:"";position:absolute;left:23px;top:26px;bottom:18px;width:1px;background:var(--line-strong);opacity:.7}
+.entry{position:relative}
+.entry::before{content:"";position:absolute;left:-23px;top:6px;width:7px;height:7px;border-radius:50%;background:var(--paper);border:1.5px solid var(--brand);z-index:1}
+.e-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-bottom:4px;line-height:1.4}
+.e-meta .who{font-family:var(--serif);font-size:calc(12.5px * var(--font-scale));font-weight:600;color:var(--brand-ink);letter-spacing:.06em}
+.e-meta .who.you{color:var(--ink);font-family:var(--sans);font-size:calc(11px * var(--font-scale));letter-spacing:.04em}
+.e-meta .time,.e-meta .stat{font-family:var(--mono);font-size:calc(11px * var(--font-scale));color:var(--muted);letter-spacing:.02em}
+.ask{background:var(--tint);border-left:2px solid var(--brand);border-radius:0 var(--r) var(--r) 0;padding:calc(9px * var(--density)) 13px;font-size:var(--fs-body);line-height:1.6}
+.prose{font-family:var(--serif);font-size:calc(16.5px * var(--font-scale));line-height:1.85;letter-spacing:.01em}
+.prose p{margin:0 0 10px}
+.prose p:last-child{margin-bottom:0}
+.prose .lead{font-size:calc(18px * var(--font-scale));font-weight:600}
+.prose code{font-family:var(--mono);font-size:calc(12.5px * var(--font-scale));background:#edf0ea;border:1px solid var(--line);border-radius:3px;padding:1px 4px;white-space:nowrap}
+.e-foot{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-family:var(--mono);font-size:calc(11px * var(--font-scale));color:var(--muted);letter-spacing:.02em}
+
+/* 写作区 */
+.writewrap{flex:0 0 auto;padding:calc(6px * var(--density)) 20px calc(4px * var(--density))}
+.compose{display:flex;align-items:center;gap:8px;border:1px solid var(--line-strong);border-radius:var(--r);background:#fff;padding:6px 6px 6px 14px;box-shadow:0 2px 0 rgba(23,33,29,.05)}
+.field{flex:1 1 auto;min-width:0;min-height:44px;border:0;outline:0;background:transparent;color:var(--ink);font-size:var(--fs-body)}
+.field::placeholder{color:var(--muted)}
+.send{flex:0 0 44px;width:44px;height:44px;border-radius:calc(var(--radius-base) * .55);background:var(--brand);color:#fff;display:grid;place-items:center;transition:transform .12s ease}
+.send:active{transform:scale(.96)}
+.send svg{width:20px;height:20px}
+.tools{display:flex;align-items:center;gap:2px;margin:2px -8px 0}
+.tool{display:inline-flex;align-items:center;gap:5px;height:44px;padding:0 8px;font-size:calc(11px * var(--font-scale));color:var(--muted);white-space:nowrap}
+.tool:hover{color:var(--ink)}
+.tool svg{width:14px;height:14px}
+.params{margin-left:auto;font-family:var(--mono);font-size:calc(11px * var(--font-scale));color:var(--muted);white-space:nowrap}
+
+/* 底部导航 */
+.tabbar{flex:0 0 auto;display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);background:var(--paper);padding:2px 6px 34px}
+.tab{min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:calc(11px * var(--font-scale));line-height:1.2;color:var(--muted)}
+.tab svg{width:20px;height:20px}
+.tab.on{color:var(--brand-ink)}
+.tab.on::after{content:"";width:14px;height:2px;border-radius:1px;background:var(--brand);margin-top:1px}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<header class="statusbar" aria-hidden="true">
+  <span class="sb-time">9:41</span>
+  <span class="sb-icons">
+    <svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg>
+    <svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.3a9.5 9.5 0 0 1 13 0"/><path d="M4 7.1a6 6 0 0 1 8 0"/><circle cx="8" cy="10" r="1.3" fill="currentColor" stroke="none"/></svg>
+    <svg width="27" height="12" viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.2" fill="none" stroke="currentColor" stroke-opacity=".4"/><rect x="2" y="2" width="17" height="8" rx="1.8" fill="currentColor"/><path d="M25 4v4c.8-.3 1.4-1.1 1.4-2s-.6-1.7-1.4-2z" fill="currentColor" fill-opacity=".4"/></svg>
+  </span>
+</header>
+
+<header class="masthead">
+  <div class="mast-top">
+    <div class="brand"><span>PocketMoE</span><small>12G</small></div>
+    <span class="seal" role="img" aria-label="离线"><span>离</span><span>线</span></span>
+  </div>
+  <div class="headline">
+    <h1>对话</h1>
+    <div class="dateline">12 月 22 日 · 周二<br>本地会话</div>
+  </div>
+  <div class="rule" role="presentation"></div>
+  <div class="statusline">
+    <span><i class="dot" aria-hidden="true"></i>已恢复上次会话（2 条）</span>
+    <span class="mono">本地 · 不联网</span>
+  </div>
+</header>
+
+<main class="convo" aria-label="会话记录">
+  <article class="entry">
+    <div class="e-meta"><span class="who you">你</span><span class="time">14:02</span></div>
+    <div class="ask">Q4_K_M 和 Q5_K_M 怎么选？我的手机是 12 GB 内存。</div>
+  </article>
+
+  <article class="entry">
+    <div class="e-meta"><span class="who">PocketMoE</span><span class="time">14:02</span><span class="stat">CPU · 16.8 tok/s</span></div>
+    <div class="prose">
+      <p class="lead">先看可用内存，再看量化档。</p>
+      <p>Q4_K_M 大约 2.6 GB，12 GB 机型放得下；4096 上下文下，KV cache 还有余量。</p>
+      <p>Q5_K_M 精度更高，体积大约多 20%，会挤占 <code>KV cache</code> 的空间。</p>
+      <p>建议先用 Q4_K_M 跑一轮基准：看 TTFT、tok/s 和峰值 PSS。温度正常、内存峰值低于 5.5 GB 时，再试 Q5_K_M。</p>
+    </div>
+    <div class="e-foot"><span>128 tokens · 7.6 s</span><span>峰值 PSS 3.2 GB</span></div>
+  </article>
+</main>
+
+<div class="writewrap">
+  <footer class="compose">
+    <input class="field" type="text" placeholder="写下你的问题…" aria-label="输入消息">
+    <button class="send" type="button" aria-label="发送"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-arrow-up-outline"></use></svg></button>
+  </footer>
+  <div class="tools">
+    <button class="tool" type="button"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-player-stop-outline"></use></svg>停止</button>
+    <button class="tool" type="button"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-trash-outline"></use></svg>清空会话</button>
+    <span class="params">temp 0.7 · max 512</span>
+  </div>
+</div>
+
+<nav class="tabbar" aria-label="主导航">
+  <a class="tab on" href="home-c.html" aria-current="page"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-message-outline"></use></svg>对话</a>
+  <span class="tab"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-package-outline"></use></svg>模型</span>
+  <span class="tab"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg>设备</span>
+  <span class="tab"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg>基准</span>
+  <span class="tab"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-settings-outline"></use></svg>设置</span>
+</nav>
+
+</body>
+</html>

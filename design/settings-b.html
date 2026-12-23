@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>方向 B · 设置</title>
+<style>
+:root{
+  --brand:#1b7a55;
+  --radius-base:14px;
+  --density:1;
+  --font-scale:1;
+
+  --bg:#f4f6f3;
+  --surface:#ffffff;
+  --ink:#121915;
+  --muted:#5c6a61;
+  --line:rgba(18,25,21,.09);
+  --line-strong:rgba(18,25,21,.16);
+  --acc:var(--brand);
+  --acc-ink:#ffffff;
+  --glow:color-mix(in oklab,var(--brand) 15%,transparent);
+  --brand-tint:color-mix(in oklab,var(--brand) 9%,#ffffff);
+  --brand-line:color-mix(in oklab,var(--brand) 24%,transparent);
+  --chip-bg:rgba(18,25,21,.045);
+  --hover:rgba(18,25,21,.05);
+  --track:rgba(18,25,21,.09);
+  --nav-bg:rgba(255,255,255,.9);
+  --dock-fade:rgba(244,246,243,.85);
+  --shadow-card:inset 0 1px 0 rgba(255,255,255,.9), 0 20px 36px -28px rgba(18,25,21,.45);
+  --shadow-nav:0 18px 34px -24px rgba(18,25,21,.4);
+  --sans:"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei",system-ui,sans-serif;
+  --mono:ui-monospace,"JetBrains Mono","SF Mono","Cascadia Mono","Roboto Mono",Menlo,Consolas,monospace;
+  --fs-body:calc(15px * var(--font-scale));
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden;
+  background-color:var(--bg);
+  background-image:radial-gradient(120% 55% at 50% 0%,var(--glow),transparent 62%);
+  color:var(--ink);font-family:var(--sans);font-size:var(--fs-body);line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,p{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+svg{display:block}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+.statusbar{flex:0 0 54px;height:54px;padding:0 26px 0 32px;display:flex;align-items:center;justify-content:space-between;color:var(--ink)}
+.sb-time{font-size:15px;font-weight:600;letter-spacing:.01em}
+.sb-icons{display:flex;align-items:center;gap:6px}
+
+.top{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 16px 10px}
+.brand{display:flex;flex-direction:column;gap:1px;min-width:0}
+.brand b{font-size:calc(17px * var(--font-scale));font-weight:700;letter-spacing:-.01em;line-height:1.2;white-space:nowrap}
+.brand span{font-size:calc(10px * var(--font-scale));color:var(--muted);letter-spacing:.02em;line-height:1.3}
+.top-action{display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:0 10px;border-radius:calc(var(--radius-base) * 1.35);background:var(--brand-tint);border:1px solid var(--brand-line);color:var(--acc);font-size:calc(10px * var(--font-scale));font-weight:600;line-height:1;white-space:nowrap;flex:0 0 auto}
+.top-action svg{width:14px;height:14px}
+
+.page{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 16px 12px;display:flex;flex-direction:column;gap:calc(11px * var(--density))}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 2px 0}
+.section-head h2{font-size:calc(11px * var(--font-scale));font-weight:650;letter-spacing:.02em;color:var(--muted)}
+.section-head>span{font-family:var(--mono);font-size:calc(8.5px * var(--font-scale));color:var(--muted);letter-spacing:.04em}
+.section-head button{color:var(--acc);font-size:calc(9.5px * var(--font-scale));font-weight:600}
+
+.card{border-radius:calc(var(--radius-base) * 1.65);background:linear-gradient(180deg,#ffffff,#f8faf8);border:1px solid var(--line);box-shadow:var(--shadow-card);overflow:hidden}
+.backend-card{padding:5px}
+.option{min-height:51px;padding:7px 8px;display:flex;align-items:center;gap:9px;border-radius:calc(var(--radius-base) * 1.05)}
+.option.on{background:var(--brand-tint)}
+.radio{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line-strong);display:grid;place-items:center;flex:0 0 18px}
+.option.on .radio{border-color:var(--acc);background:var(--acc)}
+.option.on .radio::after{content:"";width:5px;height:5px;border-radius:50%;background:var(--acc-ink)}
+.option-copy{min-width:0;flex:1 1 auto}
+.option-copy strong{display:block;font-size:calc(11px * var(--font-scale));line-height:1.25}
+.option-copy span{display:block;margin-top:3px;color:var(--muted);font-family:var(--mono);font-size:calc(8.5px * var(--font-scale));line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.option-tag{flex:0 0 auto;padding:4px 7px;border-radius:999px;background:var(--surface);border:1px solid var(--brand-line);color:var(--acc);font-family:var(--mono);font-size:calc(8px * var(--font-scale));line-height:1;white-space:nowrap}
+
+.params{padding:0 12px}
+.param{min-height:45px;display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid var(--line)}
+.param:last-child{border-bottom:0}
+.param-copy{min-width:0}
+.param-copy strong{display:block;font-size:calc(10.5px * var(--font-scale));line-height:1.25}
+.param-copy span{display:block;margin-top:2px;color:var(--muted);font-size:calc(8.5px * var(--font-scale));line-height:1.3}
+.value{color:var(--acc);font-family:var(--mono);font-size:calc(10px * var(--font-scale));font-weight:650;white-space:nowrap}
+.stepper{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:calc(10px * var(--font-scale));font-weight:650;color:var(--ink);white-space:nowrap}
+.stepper i{width:22px;height:22px;display:grid;place-items:center;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-style:normal;line-height:1}
+
+.privacy{min-height:64px;padding:10px 12px;display:flex;align-items:center;gap:10px}
+.privacy-icon{width:36px;height:36px;border-radius:calc(var(--radius-base) * .9);display:grid;place-items:center;background:var(--brand-tint);border:1px solid var(--brand-line);color:var(--acc);flex:0 0 36px}
+.privacy-icon svg{width:18px;height:18px}
+.privacy-copy{min-width:0;flex:1 1 auto}
+.privacy-copy strong{display:block;font-size:calc(10.5px * var(--font-scale));line-height:1.25}
+.privacy-copy span{display:block;margin-top:3px;color:var(--muted);font-size:calc(8.5px * var(--font-scale));line-height:1.35}
+.privacy>svg{width:16px;height:16px;color:var(--muted);flex:0 0 16px}
+
+.about{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:1px 3px 0;color:var(--muted);font-size:calc(9px * var(--font-scale));line-height:1.4}
+.about b{color:var(--ink);font-weight:600}
+
+.dock{flex:0 0 auto;padding:6px 0 34px;background:linear-gradient(180deg,transparent,var(--dock-fade) 45%)}
+.nav{margin:0 16px;height:56px;padding:0 6px;display:grid;grid-template-columns:repeat(5,1fr);align-items:center;border-radius:calc(var(--radius-base) * 1.9);background:var(--nav-bg);border:1px solid var(--line);backdrop-filter:blur(18px);box-shadow:var(--shadow-nav)}
+.tab{height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:calc(10px * var(--font-scale));line-height:1.2;color:var(--muted);border-radius:calc(var(--radius-base) * 1.1)}
+.tab svg{width:19px;height:19px}
+.tab.on{color:var(--acc);background:var(--hover)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header class="statusbar" aria-hidden="true">
+  <span class="sb-time">9:41</span>
+  <span class="sb-icons">
+    <svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg>
+    <svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.3a9.5 9.5 0 0 1 13 0"/><path d="M4 7.1a6 6 0 0 1 8 0"/><circle cx="8" cy="10" r="1.3" fill="currentColor" stroke="none"/></svg>
+    <svg width="27" height="12" viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.2" fill="none" stroke="currentColor" stroke-opacity=".4"/><rect x="2" y="2" width="17" height="8" rx="1.8" fill="currentColor"/><path d="M25 4v4c.8-.3 1.4-1.1 1.4-2s-.6-1.7-1.4-2z" fill="currentColor" fill-opacity=".4"/></svg>
+  </span>
+</header>
+
+<header class="top">
+  <div class="brand">
+    <b>PocketMoE</b>
+    <span>设置 · 推理与隐私</span>
+  </div>
+  <span class="top-action">
+    <svg aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg>
+    自动保存
+  </span>
+</header>
+
+<main class="page">
+  <div class="section-head">
+    <h2>推理后端</h2>
+    <span class="mono">NPU FIRST</span>
+  </div>
+  <section class="card backend-card" aria-label="推理后端">
+    <div class="option on">
+      <span class="radio" aria-hidden="true"></span>
+      <span class="option-copy">
+        <strong>自动（推荐）</strong>
+        <span>Hexagon NPU → Adreno OpenCL → CPU</span>
+      </span>
+      <span class="option-tag">当前</span>
+    </div>
+    <div class="option">
+      <span class="radio" aria-hidden="true"></span>
+      <span class="option-copy">
+        <strong>仅 Hexagon NPU</strong>
+        <span>HTP0 · 不可用时直接报错</span>
+      </span>
+    </div>
+    <div class="option">
+      <span class="radio" aria-hidden="true"></span>
+      <span class="option-copy">
+        <strong>仅 Adreno GPU</strong>
+        <span>OpenCL · 用于兼容性排查</span>
+      </span>
+    </div>
+    <div class="option">
+      <span class="radio" aria-hidden="true"></span>
+      <span class="option-copy">
+        <strong>仅 CPU</strong>
+        <span>最保守 · 速度较慢</span>
+      </span>
+    </div>
+  </section>
+
+  <div class="section-head">
+    <h2>推理参数</h2>
+    <button type="button">恢复默认</button>
+  </div>
+  <section class="card params" aria-label="推理参数">
+    <div class="param">
+      <span class="param-copy"><strong>上下文长度</strong><span>12 GB 档默认 4096</span></span>
+      <span class="value">4,096</span>
+    </div>
+    <div class="param">
+      <span class="param-copy"><strong>CPU 线程</strong><span>用于 CPU 与 OpenCL 路径</span></span>
+      <span class="stepper"><i>−</i>4<i>+</i></span>
+    </div>
+    <div class="param">
+      <span class="param-copy"><strong>Temperature</strong><span>回答随机性</span></span>
+      <span class="value">0.70</span>
+    </div>
+    <div class="param">
+      <span class="param-copy"><strong>最大输出</strong><span>单轮生成上限</span></span>
+      <span class="value">512</span>
+    </div>
+  </section>
+
+  <div class="section-head">
+    <h2>隐私与权限</h2>
+    <span>OFFLINE</span>
+  </div>
+  <section class="card privacy" aria-label="隐私说明">
+    <span class="privacy-icon" aria-hidden="true"><svg><use href="icons.svg#ic-tabler-shield-check-outline"></use></svg></span>
+    <span class="privacy-copy">
+      <strong>完全离线</strong>
+      <span>无网络权限 · 无账号 · 无遥测 · 对话与模型只留在本机</span>
+    </span>
+    <svg aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg>
+  </section>
+
+  <div class="about">
+    <span><b>PocketMoE 0.1.0</b> · Apache-2.0</span>
+    <span>GitHub ↗</span>
+  </div>
+</main>
+
+<div class="dock">
+  <nav class="nav" aria-label="主导航">
+    <a class="tab" href="home-b.html"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-message-outline"></use></svg>对话</a>
+    <a class="tab" href="models-b.html"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-package-outline"></use></svg>模型</a>
+    <a class="tab" href="device-b.html"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg>设备</a>
+    <a class="tab" href="benchmark-b.html"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg>基准</a>
+    <a class="tab on" href="settings-b.html" aria-current="page"><svg aria-hidden="true"><use href="icons.svg#ic-tabler-settings-outline"></use></svg>设置</a>
+  </nav>
+</div>
+</body>
+</html>

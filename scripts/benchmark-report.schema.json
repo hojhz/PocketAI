@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PocketMoE benchmark report (schemaVersion 1.0)",
+  "type": "object",
+  "required": [
+    "schemaVersion", "timestamp", "device", "model", "quantization", "contextSize",
+    "backend", "inputTokens", "outputTokens", "ttftMs", "decodeTokensPerSecond",
+    "peakPssMb", "storageReadBytes", "batteryTempC", "thermalStatus", "throttledMs"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "timestamp": { "type": "string", "description": "RFC 3339 UTC" },
+    "device": {
+      "type": "object",
+      "required": ["manufacturer", "model", "soc", "ramGb", "androidApi"],
+      "properties": {
+        "manufacturer": { "type": "string" },
+        "model": { "type": "string" },
+        "soc": { "type": "string" },
+        "ramGb": { "type": "number" },
+        "androidApi": { "type": "integer" }
+      }
+    },
+    "model": { "type": "string" },
+    "modelSha256": { "type": "string" },
+    "quantization": { "type": "string" },
+    "contextSize": { "type": "integer", "minimum": 1 },
+    "backend": { "type": "string", "enum": ["cpu", "vulkan", "opencl", "hexagon"] },
+    "inputTokens": { "type": "integer", "minimum": 0 },
+    "outputTokens": { "type": "integer", "minimum": 0 },
+    "ttftMs": { "type": "number", "minimum": 0 },
+    "decodeTokensPerSecond": { "type": ["number", "null"], "minimum": 0 },
+    "peakPssMb": { "type": "number", "minimum": 0 },
+    "storageReadBytes": { "type": "integer", "minimum": -1 },
+    "batteryTempC": { "type": "number" },
+    "thermalStatus": { "type": "string", "enum": ["NONE", "LIGHT", "MODERATE", "SEVERE", "CRITICAL", "EMERGENCY", "SHUTDOWN"] },
+    "throttledMs": { "type": "integer", "minimum": 0 },
+    "notes": { "type": "string" }
+  },
+  "additionalProperties": true
+}
+

@@ -1,0 +1,47 @@
+{
+  "screens": {
+    "home-a.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "home-b.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "home-c.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "models-b.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "device-b.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "benchmark-b.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "settings-b.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    }
+  },
+  "format": "dsh-design-studio/page-settings@1"
+}

@@ -1,0 +1,85 @@
+package com.pocketmoe.app.core.data
+
+import android.content.Context
+
+/** Small SharedPreferences wrapper; v0.1 never syncs settings anywhere. */
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("pocketmoe_settings", Context.MODE_PRIVATE)
+
+    var contextSizeOverride: Int
+        get() = prefs.getInt("context_size", 0)
+        set(v) = prefs.edit().putInt("context_size", v).apply()
+
+    var temperature: Float
+        get() = prefs.getFloat("temperature", 0.7f)
+        set(v) = prefs.edit().putFloat("temperature", v).apply()
+
+    var repeatPenalty: Float
+        get() = prefs.getFloat("repeat_penalty", 1.1f)
+        set(v) = prefs.edit().putFloat("repeat_penalty", v).apply()
+
+    var minP: Float
+        get() = prefs.getFloat("min_p", 0.05f)
+        set(v) = prefs.edit().putFloat("min_p", v).apply()
+
+    /** One stop string per line; empty lines are ignored. */
+    var stopStrings: String
+        get() = prefs.getString("stop_strings", "") ?: ""
+        set(v) = prefs.edit().putString("stop_strings", v).apply()
+
+    /** Keyless web search is opt-in: no query leaves the device unless enabled. */
+    var webSearchEnabled: Boolean
+        get() = prefs.getBoolean("web_search_enabled", false)
+        set(v) = prefs.edit().putBoolean("web_search_enabled", v).apply()
+
+    var topP: Float
+        get() = prefs.getFloat("top_p", 0.9f)
+        set(v) = prefs.edit().putFloat("top_p", v).apply()
+
+    var maxTokens: Int
+        get() = prefs.getInt("max_tokens", 512)
+        set(v) = prefs.edit().putInt("max_tokens", v).apply()
+
+    var threadsOverride: Int
+        get() = prefs.getInt("threads_override", 0)
+        set(v) = prefs.edit().putInt("threads_override", v.coerceIn(0, 4)).apply()
+
+    var systemPrompt: String
+        get() = prefs.getString("system_prompt", "") ?: ""
+        set(v) = prefs.edit().putString("system_prompt", v).apply()
+
+    var backendPreference: String
+        get() = prefs.getString("backend_preference", "auto") ?: "auto"
+        set(v) = prefs.edit().putString("backend_preference", v).apply()
+
+    var ttsAutoSpeak: Boolean
+        get() = prefs.getBoolean("tts_auto_speak", true)
+        set(v) = prefs.edit().putBoolean("tts_auto_speak", v).apply()
+
+    /**
+     * Prefer domestic mirrors (ModelScope, hf-mirror, gh-proxy) before the
+     * upstream Hugging Face / GitHub host. On by default for faster downloads.
+     */
+    var downloadUseMirror: Boolean
+        get() = prefs.getBoolean("download_use_mirror", true)
+        set(v) = prefs.edit().putBoolean("download_use_mirror", v).apply()
+
+    /** Per-model "无限制" (abliterated) variant switch, keyed by base model id. */
+    fun isUncensoredEnabled(baseModelId: String): Boolean =
+        prefs.getStringSet(KEY_UNCENSORED_MODELS, emptySet())?.contains(baseModelId) == true
+
+    fun setUncensoredEnabled(baseModelId: String, enabled: Boolean) {
+        val current = prefs.getStringSet(KEY_UNCENSORED_MODELS, emptySet()).orEmpty().toMutableSet()
+        if (enabled) current.add(baseModelId) else current.remove(baseModelId)
+        prefs.edit().putStringSet(KEY_UNCENSORED_MODELS, current).apply()
+    }
+
+    /** "auto" (follow device RAM tier) or one of DeviceGovernor.PRESET_TIERS. */
+    var presetTier: String
+        get() = prefs.getString("preset_tier", "auto") ?: "auto"
+        set(v) = prefs.edit().putString("preset_tier", v).apply()
+
+    private companion object {
+        const val KEY_UNCENSORED_MODELS = "uncensored_models"
+    }
+}
