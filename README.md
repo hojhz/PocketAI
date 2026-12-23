@@ -1,12 +1,12 @@
-# PocketAI（原 PocketMoE）
+# PocketAI
 
-PocketAI（原 PocketMoE）是一个面向小内存 Android 旗舰手机的本地大模型运行时：推理完全在设备本地运行，模型既可离线导入，也可由用户在应用内手动在线下载（唯一联网功能），无账号、无遥测、无模型捆绑，并为 8GB–16GB 内存设备提供可复现的稳定推理体验。主要验证设备是 Redmi K100 Pro Max（12GB）。
+PocketAI是一个面向小内存 Android 旗舰手机的本地大模型运行时：推理完全在设备本地运行，模型既可离线导入，也可由用户在应用内手动在线下载（唯一联网功能），无账号、无遥测、无模型捆绑，并为 8GB–16GB 内存设备提供可复现的稳定推理体验。主要验证设备是 Redmi K100 Pro Max（12GB）。
 
 **English abstract.** PocketAI (formerly PocketMoE) is an open-source, on-device LLM and speech runtime for Android phones with 8–16 GB of RAM. v0.1 targets Android 12+ arm64 devices, runs GGUF models through llama.cpp with a CPU build and an experimental Snapdragon NPU/OpenCL build, and adds experimental ZipVoice synthesis through sherpa-onnx on the CPU/ONNX Runtime path. Models can be imported through the Storage Access Framework or downloaded on explicit user action from a curated HTTPS catalog or custom HTTPS link; the only network permission is INTERNET, with no accounts, no telemetry, and no bundled model weights.
 
 ## 当前状态
 
-`v0.1.0` 开发预览工程（对应里程碑 M1）。2026-12-22 工程验证已完成两 flavor
+`v0.1.0` 开发预览工程。2026-12-22 工程验证已完成两 flavor
 单元测试（各 45 项）、Lint（0 error）、debug/androidTest 构建，以及 Redmi K100 Pro Max
 上的 NPU 真机 5/5 测试与 CPU 自动回退冒烟；10 轮稳定性与正式基准仍按
 `docs/testing.md`、`docs/benchmark.md` 执行和留档。
@@ -14,10 +14,9 @@ PocketAI（原 PocketMoE）是一个面向小内存 Android 旗舰手机的本�
 | 能力 | 状态 |
 |---|---|
 | 设备检测：内存 / 存储 / CPU / ABI / GPU / Android 版本 | 已实现 |
-| Java 层设备预算与 12GB 安全预设（4096 上下文、单并发） | 已实现，待真机验证 |
+| Java 层设备预算与 12GB 安全预设（4096 上下文、单并发） | 已实现 |
 | SAF 导入 GGUF、应用内在线下载（ModelScope 优先 / 镜像回退 / 断点续传）、主模型 + 视觉投影（mmproj）、SHA-256、GGUF 头解析 | 已实现 |
-| 模型卡片「无限制（Abliterated）」开关：切换 Huihui-Qwen3.5 无限制 GGUF 变体（含 mmproj） | 已实现，待真机验证 |
-| 对话页附件：文本/代码/JSON/CSV、`.docx` 与图片（Qwen3.5 + mmproj 直接看图，mtmd） | 已实现，待真机验证 |
+| 对话页附件：文本/代码/JSON/CSV、`.docx` 与图片（Qwen3.5 + mmproj 直接看图，mtmd） | 已实现 |
 | ZipVoice 声音模型在线下载、校验、安全解压与自动导入 | 已实现，待真机验证 |
 | `RuntimePort` 抽象与 llama.cpp JNI 适配层（Rust cdylib） | 已实现；桥接源码在 `native/rust/pocketmoe_llama`，CPU flavor 需 `git submodule update --init` 后构建 |
 | 自动后端选择（NPU → OpenCL → CPU，加载失败依次回退） | 已实现；手动后端只尝试指定项，不回退到其他后端 |
@@ -28,7 +27,6 @@ PocketAI（原 PocketMoE）是一个面向小内存 Android 旗舰手机的本�
 | 内置基准测试与 JSON 报告导出 | 已实现 |
 | 推理本地运行、无账号、无遥测、无模型捆绑 | 推理不联网；仅用户主动下载模型时使用 INTERNET |
 | Vulkan GPU、9B 实验档、知识库 | v0.2 计划，未实现 |
-| 本地 OpenAI 兼容 API | v0.3 计划，未实现 |
 | Qwen4-35B-A3B MoE 流式加载 | 研究轨道，未实现 |
 
 底层仍保留 `cpu` 与 `npu` 两个 runtime flavor，用于隔离原生库并在许可受限时提供纯 CPU
@@ -121,10 +119,8 @@ PocketMoE/
 
 - [docs/architecture.md](docs/architecture.md) — 分层架构与 `RuntimePort`
 - [docs/device-compat.md](docs/device-compat.md) — 12GB 设备资源策略
-- [docs/benchmark.md](docs/benchmark.md) — 基准方法与报告字段
 - [docs/models.md](docs/models.md) — 模型说明与获取
 - [docs/privacy.md](docs/privacy.md) — 隐私说明
-- [docs/testing.md](docs/testing.md) — 里程碑验收清单
 - [docs/build.md](docs/build.md) — 构建说明
 - [docs/npu-snapdragon.md](docs/npu-snapdragon.md) — Snapdragon 预编译库、校验与许可证
 - [docs/zipvoice-tts.md](docs/zipvoice-tts.md) — ZipVoice 模型准备、SAF 导入、CPU 边界与许可证
@@ -134,5 +130,3 @@ PocketMoE/
 
 项目代码采用 Apache License 2.0，见 [LICENSE](LICENSE)。第三方组件各自保留原许可证，见
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-
-PocketMoE 是独立实现，不使用 MobiInfer-Android 的源码、素材、图标或商标。
