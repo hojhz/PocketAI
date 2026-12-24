@@ -17,6 +17,7 @@ import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.fragment.app.Fragment
 import com.pocketmoe.app.BuildConfig
+import com.pocketmoe.app.MainActivity
 import com.pocketmoe.app.R
 import com.pocketmoe.app.appContainer
 import kotlin.math.roundToInt
@@ -91,8 +92,14 @@ class SettingsFragment : Fragment() {
         root.addView(ctx.sectionHeader("系统提示词"))
         root.addView(ctx.buildSystemPromptCard())
 
+        root.addView(ctx.sectionHeader("工具调用", "LOCAL TOOLS"))
+        root.addView(ctx.buildToolsCard())
+
         root.addView(ctx.sectionHeader("联网搜索", "NO API KEY"))
         root.addView(ctx.buildWebSearchCard())
+
+        root.addView(ctx.sectionHeader("知识库、预设与备份", "LOCAL DATA"))
+        root.addView(ctx.buildDataCard())
 
         status = ctx.label("", 11.5f, COLOR_MUTED).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -490,6 +497,100 @@ class SettingsFragment : Fragment() {
         )
     }
 
+    private fun Context.buildToolsCard(): LinearLayout = card().apply {
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(14)
+        addView(label("受控工具（每轮最多调用 3 次）", 13f, COLOR_TEXT, bold = true))
+        addView(
+            label(
+                "模型按受控 JSON 协议调用工具，应用执行后把结果回填再生成回答；计算在本地安全解析表达式，不执行任意代码，日期时间读取本机时区。联网搜索沿用下方单独开关（默认关闭）。",
+                10f,
+                COLOR_MUTED,
+            ).apply { setPadding(0, dp(4), 0, dp(6)) },
+        )
+        addView(toolSwitchRow("计算器", "支持 + − × ÷、括号、百分比与大数", appContainer.settings.calculatorToolEnabled) { checked ->
+            appContainer.settings.calculatorToolEnabled = checked
+            setStatus(if (checked) "计算器工具已开启" else "计算器工具已关闭", COLOR_PRIMARY)
+        })
+        addDivider(this@buildToolsCard)
+        addView(toolSwitchRow("日期时间", "读取本机时区的当前时间", appContainer.settings.dateTimeToolEnabled) { checked ->
+            appContainer.settings.dateTimeToolEnabled = checked
+            setStatus(if (checked) "日期时间工具已开启" else "日期时间工具已关闭", COLOR_PRIMARY)
+        })
+        addDivider(this@buildToolsCard)
+        addView(toolSwitchRow("知识库检索", "在对话所选知识库中检索 Top-K 片段", appContainer.settings.knowledgeToolEnabled) { checked ->
+            appContainer.settings.knowledgeToolEnabled = checked
+            setStatus(if (checked) "知识库检索已开启" else "知识库检索已关闭", COLOR_PRIMARY)
+        })
+    }
+
+    private fun Context.toolSwitchRow(
+        title: String,
+        subtitle: String,
+        checked: Boolean,
+        onChanged: (Boolean) -> Unit,
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(2), dp(8), dp(2), dp(8))
+        val copy = LinearLayout(this@toolSwitchRow).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        copy.addView(label(title, 13f, COLOR_TEXT, bold = true))
+        copy.addView(label(subtitle, 10f, COLOR_MUTED).apply { setPadding(0, dp(2), dp(8), 0) })
+        addView(copy)
+        addView(
+            SwitchCompat(this@toolSwitchRow).apply {
+                isChecked = checked
+                contentDescription = title
+                setOnCheckedChangeListener { _, value -> onChanged(value) }
+            },
+        )
+    }
+
+    private fun Context.buildDataCard(): LinearLayout = card().apply {
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(14)
+        addView(dataNavRow(
+            title = "知识库",
+            subtitle = "导入 TXT / MD / DOCX / HTML，本机切块与 FTS 检索，回答带引用",
+        ) { navigateTo("knowledge") })
+        addDivider(this@buildDataCard)
+        addView(dataNavRow(
+            title = "预设助手",
+            subtitle = "内置翻译、总结、润色、代码解释等模板，可自定义增删改",
+        ) { navigateTo("presets") })
+        addDivider(this@buildDataCard)
+        addView(dataNavRow(
+            title = "备份与恢复",
+            subtitle = "导出 / 导入设置、会话、预设、知识库（不含模型权重）",
+        ) { navigateTo("backup") })
+    }
+
+    private fun Context.dataNavRow(title: String, subtitle: String, onClick: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(10), dp(2), dp(10))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            val copy = LinearLayout(this@dataNavRow).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            copy.addView(label(title, 13.5f, COLOR_TEXT, bold = true))
+            copy.addView(label(subtitle, 10f, COLOR_MUTED).apply { setPadding(0, dp(3), dp(8), 0) })
+            addView(copy)
+            addView(iconView(R.drawable.ic_chevron_right, COLOR_MUTED, 16))
+        }
+
+    private fun navigateTo(target: String) {
+        parentFragmentManager.setFragmentResult(
+            MainActivity.NAVIGATION_RESULT,
+            Bundle().apply { putString("target", target) },
+        )
+    }
+
     private fun Context.buildSystemPromptCard(): LinearLayout = card().apply {
         (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(14)
         addView(label("可选 · 应用于后续新会话", 11f, COLOR_MUTED))
@@ -556,7 +657,7 @@ class SettingsFragment : Fragment() {
                     }
                     copy.addView(label("完全离线", 14f, COLOR_TEXT, bold = true))
                     copy.addView(
-                        label("无网络权限 · 无账号 · 无遥测", 10.5f, COLOR_MUTED).apply {
+                        label("本地优先 · 无账号 · 无遥测", 10.5f, COLOR_MUTED).apply {
                             setPadding(0, dp(3), 0, 0)
                         },
                     )
@@ -568,7 +669,7 @@ class SettingsFragment : Fragment() {
         addDivider(this@buildPrivacyCard)
         addView(
             label(
-                "AndroidManifest 未声明 INTERNET 权限。模型通过系统文件选择器导入并保存在应用私有目录；设置与对话默认只留在本机。诊断报告仅由你主动导出，默认不包含提示词与对话内容。",
+                "仅声明 INTERNET 权限，且只在用户主动下载模型或手动开启联网搜索时使用。模型通过系统文件选择器导入并保存在应用私有目录；设置、对话、预设、知识库与备份默认只留在本机。诊断报告仅由你主动导出，默认不包含提示词与对话内容。",
                 11.5f,
                 COLOR_MUTED,
             ).apply {

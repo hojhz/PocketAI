@@ -230,6 +230,42 @@ class AttachmentStore(context: Context) {
         }
     }
 
+    /**
+     * Imports an existing app-owned file (for example a camera capture in
+     * cacheDir/camera) by copying it into the attachment directory.
+     */
+    fun importFromFile(file: File, name: String): ChatAttachment {
+        if (!file.isFile) throw AttachmentException("文件不存在：$name")
+        val size = file.length()
+        if (size <= 0L) throw AttachmentException("文件为空")
+        if (size > AttachmentRules.MAX_IMAGE_BYTES) throw AttachmentException("文件过大")
+        val extension = name.substringAfterLast('.', "")
+            .lowercase()
+            .filter { it.isLetterOrDigit() }
+            .take(8)
+        val id = UUID.randomUUID().toString()
+        val target = File(directory, if (extension.isNotEmpty()) "$id.$extension" else id)
+        try {
+            file.copyTo(target, overwrite = true)
+            val kind = AttachmentRules.classify(name, "")
+                ?: AttachmentKind.TEXT
+            val copy = ChatAttachment(
+                id = id,
+                name = name,
+                mimeType = if (kind == AttachmentKind.IMAGE) "image/*" else "",
+                sizeBytes = size,
+                localPath = target.absolutePath,
+                kind = kind,
+            )
+            if (kind == AttachmentKind.IMAGE) return copy
+            return copy.copy(extractedText = readContent(copy))
+        } catch (t: Throwable) {
+            target.delete()
+            if (t is AttachmentException || t is IOException) throw t
+            throw IOException("读取附件失败：${t.message ?: t.javaClass.simpleName}", t)
+        }
+    }
+
     fun promptBlock(attachments: List<ChatAttachment>): String {
         if (attachments.isEmpty()) return ""
         return attachments.mapIndexed { index, attachment ->

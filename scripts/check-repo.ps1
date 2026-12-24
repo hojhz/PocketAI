@@ -8,8 +8,8 @@ $fail = 0
 
 $required = @(
     "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md", "CONTRIBUTING.md",
-    "docs\\architecture.md", "docs\\benchmark.md", "docs\\privacy.md", "docs\\models.md",
-    "docs\\build.md", "docs\\testing.md", "docs\\npu-snapdragon.md", "docs\\zipvoice-tts.md",
+    "docs\\architecture.md", "docs\\privacy.md", "docs\\models.md",
+    "docs\\build.md", "docs\\npu-snapdragon.md", "docs\\zipvoice-tts.md",
     "scripts\\fetch-llama-snapdragon.ps1", "scripts\\fetch-llama-snapdragon.py",
     "scripts\\fetch-sherpa-onnx.ps1", "scripts\\fetch-sherpa-onnx.py",
     "scripts\\fetch-zipvoice-model.ps1", "scripts\\fetch-zipvoice-model.py"

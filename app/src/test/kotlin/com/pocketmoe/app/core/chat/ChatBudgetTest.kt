@@ -13,6 +13,15 @@ class ChatBudgetTest {
         assertEquals(4096 - 512, ChatBudget.promptBudget(4096, 512, false))
         assertEquals(4096 - 512 - 1024, ChatBudget.promptBudget(4096, 900, true))
         assertEquals(256, ChatBudget.promptBudget(512, 512, true))
+        assertEquals(4096 - 512 - 2048, ChatBudget.promptBudgetForImages(4096, 512, 2))
+        assertEquals(256, ChatBudget.promptBudgetForImages(512, 512, 4))
+    }
+
+    @Test fun imageLimitFollowsRamTier() {
+        val gib = 1024L * 1024 * 1024
+        assertEquals(1, ChatBudget.maxChatImages(8L * gib))
+        assertEquals(2, ChatBudget.maxChatImages(12L * gib))
+        assertEquals(4, ChatBudget.maxChatImages(16L * gib))
     }
 
     @Test fun trimHistoryDropsOldestCompleteTurnAndKeepsLastUser() {

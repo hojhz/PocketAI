@@ -61,6 +61,19 @@ object LlamaJni {
         minP: Float,
     ): Int
 
+    /** Tokenizes/evaluates a prompt with one mtmd media marker per RGB image. */
+    external fun nativeStartPromptWithImages(
+        handle: Long,
+        prompt: String,
+        rgbs: Array<ByteArray>,
+        widths: IntArray,
+        heights: IntArray,
+        temperature: Float,
+        topP: Float,
+        repeatPenalty: Float,
+        minP: Float,
+    ): Int
+
     /** Counts tokens for a prompt (including special tokens) without evaluating it. */
     external fun nativeCountTokens(handle: Long, text: String): Int
 

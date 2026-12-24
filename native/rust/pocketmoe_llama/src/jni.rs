@@ -16,6 +16,8 @@
 //!   GetArrayLength       1368  -> 171
 //!   GetObjectArrayElement 1384 -> 173
 //!   NewByteArray         1408  -> 176
+//!   GetByteArrayRegion   1600  -> 200
+//!   GetIntArrayRegion    1624  -> 203
 //!   SetByteArrayRegion   1664  -> 208
 //!   SetIntArrayRegion    1688  -> 211
 //!   ExceptionCheck       1824  -> 228
@@ -63,6 +65,7 @@ const IDX_GET_ARRAY_LENGTH: usize = 171;
 const IDX_GET_OBJECT_ARRAY_ELEMENT: usize = 173;
 const IDX_NEW_BYTE_ARRAY: usize = 176;
 const IDX_GET_BYTE_ARRAY_REGION: usize = 200;
+const IDX_GET_INT_ARRAY_REGION: usize = 203;
 const IDX_SET_BYTE_ARRAY_REGION: usize = 208;
 const IDX_SET_INT_ARRAY_REGION: usize = 211;
 const IDX_EXCEPTION_CHECK: usize = 228;
@@ -168,6 +171,18 @@ pub unsafe fn get_byte_array_region(
 ) {
     let f: extern "system" fn(JniEnvPtr, jbyteArray, jsize, jsize, *mut jbyte) =
         mem::transmute(slot(env, IDX_GET_BYTE_ARRAY_REGION));
+    f(env, array, start, len, buf);
+}
+
+pub unsafe fn get_int_array_region(
+    env: JniEnvPtr,
+    array: jintArray,
+    start: jsize,
+    len: jsize,
+    buf: *mut jint,
+) {
+    let f: extern "system" fn(JniEnvPtr, jintArray, jsize, jsize, *mut jint) =
+        mem::transmute(slot(env, IDX_GET_INT_ARRAY_REGION));
     f(env, array, start, len, buf);
 }
 

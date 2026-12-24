@@ -17,6 +17,7 @@ data class GenerationConfig(
         imageRgb: ByteArray? = null,
         imageWidth: Int = 0,
         imageHeight: Int = 0,
+        images: List<ImageInput> = emptyList(),
     ): GenerateRequest = GenerateRequest(
         prompt = prompt,
         maxTokens = maxTokens,
@@ -27,6 +28,7 @@ data class GenerationConfig(
         imageHeight = imageHeight,
         repeatPenalty = repeatPenalty,
         minP = minP,
+        images = images,
     )
 
     companion object {

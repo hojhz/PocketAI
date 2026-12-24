@@ -2,7 +2,9 @@ package com.pocketmoe.app
 
 import android.content.Context
 import com.pocketmoe.app.core.chat.AttachmentStore
+import com.pocketmoe.app.core.backup.BackupManager
 import com.pocketmoe.app.core.data.ConversationStore
+import com.pocketmoe.app.core.data.PresetStore
 import com.pocketmoe.app.core.data.ModelDownloadManager
 import com.pocketmoe.app.core.data.ModelStore
 import com.pocketmoe.app.core.data.CacheFileMeta
@@ -15,12 +17,14 @@ import com.pocketmoe.app.core.runtime.NativeLlamaRuntime
 import com.pocketmoe.app.core.runtime.InferenceSessionManager
 import com.pocketmoe.app.core.runtime.RuntimePort
 import com.pocketmoe.app.core.model.DeviceProfile
+import com.pocketmoe.app.core.rag.KnowledgeStore
 import com.pocketmoe.app.core.tts.TtsModelStore
 import com.pocketmoe.app.core.tts.VoiceModelDownloadManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -32,10 +36,24 @@ class AppContainer(context: Context) {
     val modelStore: ModelStore = ModelStore(appContext)
     val ttsModelStore: TtsModelStore = TtsModelStore(appContext)
     val conversationStore: ConversationStore = ConversationStore(appContext)
+    val presetStore: PresetStore = PresetStore(appContext)
+    val knowledgeStore: KnowledgeStore = KnowledgeStore(appContext)
     val attachmentStore: AttachmentStore = AttachmentStore(appContext)
+    val backupManager: BackupManager = BackupManager(
+        context = appContext,
+        appVersion = BuildConfig.VERSION_NAME,
+        settings = settings,
+        conversationStore = conversationStore,
+        presetStore = presetStore,
+        knowledgeStore = knowledgeStore,
+    )
     val runtime: RuntimePort = NativeLlamaRuntime()
     val sessionManager: InferenceSessionManager = InferenceSessionManager()
     internal val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    init {
+        // Seed presets.json off the main thread so the first chat render only reads.
+        ioScope.launch { runCatching { presetStore.list() } }
+    }
     internal val conversationDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     internal val conversationScope = CoroutineScope(SupervisorJob() + conversationDispatcher)
     val modelDownloadManager: ModelDownloadManager =

@@ -183,6 +183,22 @@ private class NativeLlamaSession(
         val promptTokens = jniLock.withLock {
             if (closed.get()) {
                 -1
+            } else if (request.images.isNotEmpty()) {
+                val images = request.images
+                val rgbs = Array(images.size) { images[it].rgb }
+                val widths = IntArray(images.size) { images[it].width }
+                val heights = IntArray(images.size) { images[it].height }
+                LlamaJni.nativeStartPromptWithImages(
+                    handle,
+                    request.prompt,
+                    rgbs,
+                    widths,
+                    heights,
+                    request.temperature,
+                    request.topP,
+                    request.repeatPenalty,
+                    request.minP,
+                )
             } else if (request.imageRgb != null) {
                 LlamaJni.nativeStartPromptWithImage(
                     handle,

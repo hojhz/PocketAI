@@ -20,6 +20,22 @@ object ChatBudget {
     fun promptBudget(contextSize: Int, maxTokens: Int, hasImage: Boolean): Int =
         (contextSize - outputReserve(maxTokens, hasImage)).coerceAtLeast(MIN_PROMPT_BUDGET)
 
+    /** Context budget when several images share one turn (each reserves image tokens). */
+    fun promptBudgetForImages(contextSize: Int, maxTokens: Int, imageCount: Int): Int {
+        val reserve = minOf(maxTokens, 512).coerceAtLeast(128) + IMAGE_TOKEN_RESERVE * imageCount.coerceAtLeast(0)
+        return (contextSize - reserve).coerceAtLeast(MIN_PROMPT_BUDGET)
+    }
+
+    /**
+     * Images allowed per message by device RAM: 2-4 on large phones, 1 on
+     * small-memory devices (mirrors DeviceGovernor's 12GB/16GB tiers).
+     */
+    fun maxChatImages(totalRamBytes: Long): Int = when {
+        totalRamBytes >= 16L * 1024 * 1024 * 1024 -> 4
+        totalRamBytes >= 12L * 1024 * 1024 * 1024 -> 2
+        else -> 1
+    }
+
     fun trimHistory(
         history: List<ChatMessage>,
         budget: Int,

@@ -4,16 +4,20 @@ import android.graphics.Color
 import android.annotation.SuppressLint
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -35,8 +39,12 @@ import com.pocketmoe.app.R
 import com.pocketmoe.app.appContainer
 import com.pocketmoe.app.core.chat.AttachmentKind
 import com.pocketmoe.app.core.chat.ChatAttachment
+import com.pocketmoe.app.core.chat.ChatBudget
 import com.pocketmoe.app.core.data.ChatMessage
 import com.pocketmoe.app.core.data.Conversation
+import com.pocketmoe.app.core.presets.AssistantPreset
+import com.pocketmoe.app.core.presets.AssistantPresets
+import com.pocketmoe.app.core.text.CodeFences
 import com.pocketmoe.app.core.text.MarkdownLite
 import com.pocketmoe.app.core.tts.SpeechText
 import com.pocketmoe.app.core.tts.TtsAudioPlayer
@@ -44,6 +52,7 @@ import com.pocketmoe.app.core.tts.TtsPlaybackOutcome
 import com.pocketmoe.app.core.tts.ZipVoiceModelDescriptor
 import com.pocketmoe.app.core.tts.ZipVoiceSynthesisRequest
 import com.pocketmoe.app.core.tts.ZipVoiceTtsRuntime
+import com.pocketmoe.app.core.tools.ToolRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -59,10 +68,12 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 
-private data class MessageUi(
+private class MessageUi(
     val container: View,
-    val content: TextView,
-    val speakButton: TextView?,
+    var content: TextView,
+    val contentHost: LinearLayout? = null,
+    val speakButton: TextView? = null,
+    var expanded: Boolean = false,
 )
 
 private class VoiceRun(
@@ -129,6 +140,11 @@ class ChatFragment : Fragment() {
     private lateinit var autoSpeak: CheckBox
     private lateinit var voiceState: TextView
     private lateinit var topModelPill: TextView
+    private lateinit var presetPill: TextView
+    private lateinit var knowledgePill: TextView
+    private lateinit var quickToolsRow: View
+    private val toolChips = mutableMapOf<String, TextView>()
+    private var pendingTool: String? = null
     private var emptyState: View? = null
     private var turnUserView: View? = null
     private var assistantUi: MessageUi? = null
@@ -148,8 +164,42 @@ class ChatFragment : Fragment() {
     private lateinit var drawerListHost: LinearLayout
     private lateinit var drawerSearch: EditText
     private val attachments = mutableListOf<ChatAttachment>()
-    private val attachmentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) importAttachment(uri)
+    private var exportConversationId: String? = null
+    private var exportFormat: String = "md"
+    private var cameraFile: File? = null
+    private val attachmentPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) importAttachments(uris)
+    }
+    private val cameraLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { success: Boolean ->
+        val file = cameraFile
+        cameraFile = null
+        if (success && file != null) importCameraFile(file) else file?.delete()
+    }
+    private val exportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
+        val id = exportConversationId
+        val format = exportFormat
+        exportConversationId = null
+        if (uri != null && id != null) {
+            val ctx = context ?: return@registerForActivityResult
+            viewLifecycleOwner.lifecycleScope.launch {
+                val content = runCatching { vm.exportConversation(id, format) }.getOrNull()
+                if (content == null) {
+                    if (isAdded) setStatus("导出失败：找不到会话", StatusTone.ERROR)
+                    return@launch
+                }
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        ctx.contentResolver.openOutputStream(uri)?.use { output ->
+                            output.write(content.toByteArray(Charsets.UTF_8))
+                        } ?: throw java.io.IOException("无法写入所选位置")
+                    }.isSuccess
+                }
+                if (isAdded) {
+                    if (ok) setStatus("会话已导出", StatusTone.PRIMARY)
+                    else setStatus("导出失败", StatusTone.ERROR)
+                }
+            }
+        }
     }
     @Suppress("DEPRECATION")
     private val memoryCallbacks = object : ComponentCallbacks2 {
@@ -175,9 +225,15 @@ class ChatFragment : Fragment() {
         }
 
         topModelPill = ctx.pill("未选择模型", PillTone.NEUTRAL).apply {
-            maxWidth = ctx.dp(132)
+            maxWidth = ctx.dp(108)
             ellipsize = android.text.TextUtils.TruncateAt.END
             setOnClickListener { navigateTo("models") }
+        }
+        presetPill = ctx.pill("预设：通用助手", PillTone.NEUTRAL).apply {
+            maxWidth = ctx.dp(108)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            contentDescription = "切换预设助手"
+            setOnClickListener { showPresetPicker() }
         }
         val voiceEntry = ctx.iconButton(
             R.drawable.ic_voice,
@@ -206,6 +262,10 @@ class ChatFragment : Fragment() {
                 View(ctx),
                 LinearLayout.LayoutParams(0, 1, 1f),
             )
+            addView(presetPill, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { rightMargin = ctx.dp(6) })
             addView(topModelPill)
             addView(voiceEntry, LinearLayout.LayoutParams(ctx.dp(40), ctx.dp(40)).apply {
                 leftMargin = ctx.dp(7)
@@ -288,6 +348,14 @@ class ChatFragment : Fragment() {
         actionsRow = actions
         root.addView(actionsRow)
 
+        quickToolsRow = buildQuickToolsRow(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = ctx.dp(6) }
+        }
+        root.addView(quickToolsRow)
+
         attachmentsHost = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -339,7 +407,7 @@ class ChatFragment : Fragment() {
             isClickable = true
             isFocusable = true
             background = ctx.roundedDrawable(COLOR_SURFACE_SOFT, 22f)
-            setOnClickListener { attachmentPicker.launch(arrayOf("*/*")) }
+            setOnClickListener { showAttachMenu() }
             layoutParams = LinearLayout.LayoutParams(ctx.dp(40), ctx.dp(40)).apply {
                 rightMargin = ctx.dp(4)
             }
@@ -535,6 +603,165 @@ class ChatFragment : Fragment() {
         transcript.addView(card)
     }
 
+    private fun buildQuickToolsRow(ctx: android.content.Context): View {
+        val scroll = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        knowledgePill = toolChip(ctx, "知识库：无 ▾") { showKnowledgePicker() }
+        row.addView(knowledgePill)
+        for ((tool, label) in listOf(
+            ToolRegistry.CALCULATOR to "∑ 计算",
+            ToolRegistry.DATETIME to "◷ 时间",
+            ToolRegistry.WEB_SEARCH to "⌕ 搜索",
+            ToolRegistry.KNOWLEDGE_SEARCH to "▤ 知识库检索",
+        )) {
+            val chip = toolChip(ctx, label) { togglePendingTool(tool) }
+            toolChips[tool] = chip
+            row.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { leftMargin = ctx.dp(6) },
+            )
+        }
+        scroll.addView(row)
+        return scroll
+    }
+
+    private fun toolChip(ctx: android.content.Context, text: String, onClick: () -> Unit): TextView =
+        ctx.label(text, 10.5f, COLOR_MUTED, bold = true).apply {
+            background = ctx.roundedDrawable(COLOR_SURFACE, 100f, COLOR_BORDER)
+            setPadding(ctx.dp(9), ctx.dp(5), ctx.dp(9), ctx.dp(5))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+
+    private fun togglePendingTool(tool: String) {
+        val ctx = requireContext()
+        val settings = ctx.appContainer.settings
+        if (tool == ToolRegistry.CALCULATOR && !settings.calculatorToolEnabled) {
+            setStatus("计算器工具已在「设置」中关闭", StatusTone.WARN)
+            return
+        }
+        if (tool == ToolRegistry.DATETIME && !settings.dateTimeToolEnabled) {
+            setStatus("日期时间工具已在「设置」中关闭", StatusTone.WARN)
+            return
+        }
+        if (tool == ToolRegistry.KNOWLEDGE_SEARCH && !settings.knowledgeToolEnabled) {
+            setStatus("知识库检索已在「设置」中关闭", StatusTone.WARN)
+            return
+        }
+        if (tool == ToolRegistry.WEB_SEARCH && !settings.webSearchEnabled) {
+            setStatus("联网搜索未开启，请先到「设置」开启", StatusTone.WARN)
+            return
+        }
+        if (tool == ToolRegistry.KNOWLEDGE_SEARCH && vm.currentKnowledgeBaseId() == null) {
+            setStatus("请先选择知识库（点左侧「知识库：无」）", StatusTone.WARN)
+            return
+        }
+        pendingTool = if (pendingTool == tool) null else tool
+        updateQuickToolUi()
+        status.text = pendingTool?.let {
+            "已选择工具：${ToolRegistry.displayName(it)}（发送时生效）"
+        } ?: "已取消工具选择"
+        status.setTextColor(COLOR_PRIMARY)
+    }
+
+    private fun updateQuickToolUi() {
+        if (!isAdded) return
+        val ctx = requireContext()
+        for ((tool, chip) in toolChips) {
+            val selected = pendingTool == tool
+            chip.background = ctx.roundedDrawable(
+                if (selected) COLOR_PRIMARY_SOFT else COLOR_SURFACE,
+                100f,
+                if (selected) COLOR_PRIMARY else COLOR_BORDER,
+            )
+            chip.setTextColor(if (selected) COLOR_PRIMARY_DARK else COLOR_MUTED)
+        }
+    }
+
+    private fun refreshHeaderPills() {
+        if (!isAdded || !::presetPill.isInitialized || !::knowledgePill.isInitialized) return
+        val ctx = requireContext()
+        val preset: AssistantPreset = vm.currentPreset()
+        presetPill.text = ctx.getString(R.string.chat_preset_pill, preset.name.take(8))
+        presetPill.contentDescription = "当前预设：${preset.name}"
+        val baseId = vm.currentKnowledgeBaseId()
+        if (baseId == null) {
+            knowledgePill.text = "知识库：无 ▾"
+            knowledgePill.setTextColor(COLOR_MUTED)
+        } else {
+            knowledgePill.text = "知识库：… ▾"
+            knowledgePill.setTextColor(COLOR_PRIMARY_DARK)
+            viewLifecycleOwner.lifecycleScope.launch {
+                val name = withContext(Dispatchers.IO) {
+                    runCatching { ctx.appContainer.knowledgeStore.findBase(baseId)?.name }.getOrNull()
+                } ?: "已删除"
+                if (isAdded && vm.currentKnowledgeBaseId() == baseId) {
+                    knowledgePill.text = ctx.getString(R.string.chat_knowledge_pill, name.take(8))
+                }
+            }
+        }
+        updateQuickToolUi()
+    }
+
+    private fun showPresetPicker() {
+        if (!isAdded) return
+        val presets = vm.presetList()
+        if (presets.isEmpty()) return
+        val currentId = vm.currentPreset().id
+        val labels = presets.map { p ->
+            val mark = if (p.id == currentId) "✓ " else ""
+            "$mark${p.name}"
+        }.toTypedArray()
+        AlertDialog.Builder(requireContext())
+            .setTitle("选择预设助手")
+            .setItems(labels) { _, which ->
+                val preset = presets[which]
+                vm.setConversationPreset(preset.id)
+                refreshHeaderPills()
+                status.text = getString(R.string.chat_preset_switched, preset.name)
+                status.setTextColor(COLOR_PRIMARY)
+            }
+            .setNeutralButton("管理预设") { _, _ -> navigateTo("presets") }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showKnowledgePicker() {
+        if (!isAdded) return
+        val ctx = requireContext()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val bases = withContext(Dispatchers.IO) {
+                runCatching { ctx.appContainer.knowledgeStore.listBases() }.getOrDefault(emptyList())
+            }
+            if (!isAdded) return@launch
+            val labels = (listOf("不使用知识库") + bases.map { it.name }).toTypedArray()
+            AlertDialog.Builder(ctx)
+                .setTitle("本会话启用知识库")
+                .setItems(labels) { _, which ->
+                    vm.setKnowledgeBase(if (which == 0) null else bases[which - 1].id)
+                    refreshHeaderPills()
+                    status.text = if (which == 0) {
+                        "本会话不使用知识库"
+                    } else {
+                        "已启用知识库：${bases[which - 1].name}"
+                    }
+                    status.setTextColor(COLOR_PRIMARY)
+                }
+                .setNeutralButton("管理知识库") { _, _ -> navigateTo("knowledge") }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+    }
+
     private fun navigateTo(target: String) {
         parentFragmentManager.setFragmentResult(
             MainActivity.NAVIGATION_RESULT,
@@ -621,7 +848,7 @@ class ChatFragment : Fragment() {
         )
         panel.addView(listScroll)
         panel.addView(
-            ctx.label("会话保存在本机 · 点击切换，长按删除", 9.5f, COLOR_MUTED).apply {
+            ctx.label("会话保存在本机 · 点击切换，长按更多（重命名/置顶/导出/删除）", 9.5f, COLOR_MUTED).apply {
                 setPadding(0, ctx.dp(8), 0, 0)
             },
         )
@@ -727,13 +954,13 @@ class ChatFragment : Fragment() {
                     isFocusable = true
                     setOnClickListener { switchConversation(conversation.id) }
                     setOnLongClickListener {
-                        confirmDeleteConversation(conversation)
+                        showConversationOptions(conversation)
                         true
                     }
                 }
                 item.addView(
                     ctx.label(
-                        conversation.title,
+                        (if (conversation.pinned) "📌 " else "") + conversation.title,
                         13f,
                         if (selected) COLOR_PRIMARY_DARK else COLOR_TEXT,
                         bold = selected,
@@ -803,7 +1030,11 @@ class ChatFragment : Fragment() {
         }
         for (index in start until total) {
             val message = messages[index]
-            addMessageView(message.role, message.text)
+            if (message.role == ChatMessage.TOOL) {
+                addToolCardView(message)
+            } else {
+                addMessageView(message.role, message.text, index, message.citations)
+            }
         }
         if (messages.isEmpty()) showEmptyState()
     }
@@ -824,6 +1055,12 @@ class ChatFragment : Fragment() {
         }
     }
 
+    private fun setStatus(text: String, tone: StatusTone? = null) {
+        if (!isAdded || !::status.isInitialized) return
+        status.text = text
+        if (tone != null) applyStatusTone(tone)
+    }
+
     private fun onChatEvent(event: ChatEvent) {
         if (event is ChatEvent.StopVoice) {
             val run = interruptVoice() ?: return
@@ -842,6 +1079,24 @@ class ChatFragment : Fragment() {
                 assistantUi = ui
                 lastAssistantSpeakButton = ui.speakButton
             }
+            is ChatEvent.AssistantReset -> {
+                if (!viewAlive) return
+                removeMessageView(assistantUi?.container)
+                assistantUi = null
+                lastAssistantSpeakButton = null
+            }
+            is ChatEvent.ToolCard -> {
+                if (!viewAlive) return
+                addToolCardView(event.message)
+                scroll.post { if (viewAlive) scroll.fullScroll(View.FOCUS_DOWN) }
+            }
+            is ChatEvent.MessagesChanged -> {
+                if (!viewAlive) return
+                resetTurnUi()
+                transcriptWindow = MESSAGE_WINDOW
+                renderConversationMessages()
+                scroll.post { if (viewAlive) scroll.fullScroll(View.FOCUS_DOWN) }
+            }
             is ChatEvent.AssistantText -> {
                 assistantUi?.content?.text = MarkdownLite.render(event.text)
                 scroll.post { if (viewAlive) scroll.fullScroll(View.FOCUS_DOWN) }
@@ -854,6 +1109,7 @@ class ChatFragment : Fragment() {
                 } else {
                     transcriptWindow = MESSAGE_WINDOW
                     renderConversationMessages()
+                    refreshHeaderPills()
                     if (event.messageCount > 0) {
                         status.text = getString(R.string.chat_restored_messages, event.messageCount)
                     }
@@ -873,9 +1129,14 @@ class ChatFragment : Fragment() {
         val reply = event.reply
         if (reply.isNotEmpty()) {
             if (ui != null) {
-                ui.content.text = MarkdownLite.render(reply)
+                renderAssistantRich(ui, reply, event.citations)
             } else if (viewAlive) {
-                val created = addMessageView(ChatMessage.ASSISTANT, reply)
+                val created = addMessageView(
+                    ChatMessage.ASSISTANT,
+                    reply,
+                    vm.messages.value.lastIndex.coerceAtLeast(-1),
+                    event.citations,
+                )
                 assistantUi = created
                 lastAssistantSpeakButton = created.speakButton
             }
@@ -913,9 +1174,17 @@ class ChatFragment : Fragment() {
             }
             return
         }
+        if (event.action == "meta") {
+            refreshHeaderPills()
+            return
+        }
+        if (event.action == "rename" || event.action == "pin") {
+            return
+        }
         if (event.action == "delete" && !event.changedCurrent) return
         transcriptWindow = MESSAGE_WINDOW
         renderConversationMessages()
+        refreshHeaderPills()
         status.setTextColor(COLOR_MUTED)
         status.text = when (event.action) {
             "new" -> "新对话"
@@ -947,6 +1216,8 @@ class ChatFragment : Fragment() {
         input.text.clear()
         draftInput = ""
         clearCurrentAttachments()
+        pendingTool = null
+        updateQuickToolUi()
         resetTurnUi()
         status.setTextColor(COLOR_MUTED)
         status.text = "正在切换会话…"
@@ -961,6 +1232,8 @@ class ChatFragment : Fragment() {
         input.text.clear()
         draftInput = ""
         clearCurrentAttachments()
+        pendingTool = null
+        updateQuickToolUi()
         resetTurnUi()
         transcript.removeAllViews()
         emptyState = null
@@ -1004,10 +1277,81 @@ class ChatFragment : Fragment() {
             .show()
     }
 
+    private fun showConversationOptions(conversation: Conversation) {
+        if (!isAdded) return
+        val options = arrayOf(
+            "重命名",
+            if (conversation.pinned) "取消置顶" else "置顶",
+            "导出为 Markdown",
+            "导出为 JSON",
+            "删除",
+        )
+        AlertDialog.Builder(requireContext())
+            .setTitle(conversation.title)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showRenameDialog(conversation)
+                    1 -> {
+                        vm.setPinned(conversation.id, !conversation.pinned)
+                        status.text = if (conversation.pinned) "已取消置顶" else "已置顶"
+                        status.setTextColor(COLOR_PRIMARY)
+                    }
+                    2 -> startExportConversation(conversation.id, "md")
+                    3 -> startExportConversation(conversation.id, "json")
+                    else -> confirmDeleteConversation(conversation)
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showRenameDialog(conversation: Conversation) {
+        if (!isAdded) return
+        val ctx = requireContext()
+        val input = EditText(ctx).apply {
+            setText(conversation.title)
+            setSingleLine(true)
+            setSelection(text?.length ?: 0)
+            setPadding(ctx.dp(12), ctx.dp(10), ctx.dp(12), ctx.dp(10))
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle("重命名会话")
+            .setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) {
+                    status.text = "名称不能为空"
+                    status.setTextColor(COLOR_ERROR)
+                } else {
+                    vm.renameConversation(conversation.id, name)
+                    status.text = "已重命名"
+                    status.setTextColor(COLOR_PRIMARY)
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun startExportConversation(id: String, format: String) {
+        exportConversationId = id
+        exportFormat = format
+        viewLifecycleOwner.lifecycleScope.launch {
+            val title = runCatching {
+                vm.listConversations().firstOrNull { it.id == id }?.title
+            }.getOrNull()
+            val safe = (title ?: "conversation")
+                .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
+                .take(40)
+                .ifBlank { "conversation" }
+            exportPicker.launch(if (format == "json") "$safe.json" else "$safe.md")
+        }
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         runCatching { requireActivity().application.registerComponentCallbacks(memoryCallbacks) }
         refreshModelOverview()
+        refreshHeaderPills()
         refreshVoiceState(requireContext().appContainer)
         status.text = "正在恢复会话…"
         requireActivity().onBackPressedDispatcher.addCallback(
@@ -1041,7 +1385,12 @@ class ChatFragment : Fragment() {
         topModelPill.text = vm.refreshModelOverview()
     }
 
-    private fun addMessageView(role: String, text: String): MessageUi {
+    private fun addMessageView(
+        role: String,
+        text: String,
+        messageIndex: Int = -1,
+        citations: List<String> = emptyList(),
+    ): MessageUi {
         val ctx = requireContext()
         emptyState?.let { state ->
             transcript.removeView(state)
@@ -1076,8 +1425,27 @@ class ChatFragment : Fragment() {
                 18f,
                 Color.parseColor("#C5E1D1"),
             )
+            val userColumn = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.END
+                addView(tv)
+                val actions = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.END
+                    setPadding(0, ctx.dp(4), 0, 0)
+                }
+                actions.addView(messageActionChip(ctx, "复制") { copyToClipboard(text) })
+                actions.addView(
+                    messageActionChip(ctx, "编辑重发") { showEditMessageDialog(messageIndex, text) },
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { leftMargin = ctx.dp(6) },
+                )
+                addView(actions)
+            }
             wrapper.addView(
-                tv,
+                userColumn,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -1086,7 +1454,7 @@ class ChatFragment : Fragment() {
             )
             transcript.addView(wrapper)
             scroll.post { if (viewAlive) scroll.fullScroll(View.FOCUS_DOWN) }
-            return MessageUi(container = wrapper, content = tv, speakButton = null)
+            return MessageUi(container = wrapper, content = tv)
         }
 
         val speak = compactSpeakButton(ctx).apply {
@@ -1094,21 +1462,40 @@ class ChatFragment : Fragment() {
             if (text.isNotBlank()) configureSpeakButton(this, text)
         }
         tv.setPadding(0, 0, 0, 0)
+        val contentHost = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        contentHost.addView(
+            tv,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        val actionRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, ctx.dp(7), 0, 0)
+        }
+        actionRow.addView(speak)
+        actionRow.addView(
+            messageActionChip(ctx, "复制") { copyToClipboard(text) },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = ctx.dp(6) },
+        )
+        actionRow.addView(
+            messageActionChip(ctx, "重新生成") { regenerateLastMessage() },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = ctx.dp(6) },
+        )
         val bubble = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ctx.dp(14), ctx.dp(11), ctx.dp(14), ctx.dp(9))
             background = ctx.roundedDrawable(COLOR_SURFACE, 18f, COLOR_BORDER)
-            addView(
-                tv,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ),
-            )
-            addView(speak, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = ctx.dp(7) })
+            addView(contentHost)
+            addView(actionRow)
         }
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1130,8 +1517,269 @@ class ChatFragment : Fragment() {
             ),
         )
         transcript.addView(wrapper)
+        val ui = MessageUi(container = wrapper, content = tv, contentHost = contentHost, speakButton = speak)
+        if (text.isNotBlank()) {
+            renderAssistantRich(ui, text, citations)
+        }
         scroll.post { if (viewAlive) scroll.fullScroll(View.FOCUS_DOWN) }
-        return MessageUi(container = wrapper, content = tv, speakButton = speak)
+        return ui
+    }
+
+    private fun messageActionChip(ctx: Context, text: String, onClick: () -> Unit): TextView =
+        ctx.label(text, 11f, COLOR_PRIMARY, bold = true).apply {
+            background = ctx.roundedDrawable(COLOR_PRIMARY_SOFT, 100f)
+            setPadding(ctx.dp(9), ctx.dp(4), ctx.dp(9), ctx.dp(4))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+
+    private fun copyToClipboard(text: String) {
+        if (!isAdded) return
+        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("PocketAI", text))
+        status.text = "已复制到剪贴板"
+        status.setTextColor(COLOR_PRIMARY)
+    }
+
+    /** Rich final rendering: fenced code blocks with copy buttons, folding, citations. */
+    private fun renderAssistantRich(ui: MessageUi, rawText: String, citations: List<String>) {
+        val ctx = context ?: return
+        val host = ui.contentHost ?: return
+        host.removeAllViews()
+        val long = rawText.length > FOLD_THRESHOLD_CHARS
+        val shown = if (long && !ui.expanded) rawText.take(FOLD_PREVIEW_CHARS) else rawText
+        val segments = CodeFences.split(shown)
+        if (segments.isEmpty()) {
+            host.addView(plainAssistantText(ctx, MarkdownLite.render(if (rawText.isBlank()) "" else "…")))
+        } else {
+            for (segment in segments) {
+                if (segment.isCode) {
+                    host.addView(buildCodeBlockView(ctx, segment.language, segment.text))
+                } else {
+                    host.addView(plainAssistantText(ctx, MarkdownLite.render(segment.text)))
+                }
+            }
+            if (long && !ui.expanded) {
+                host.addView(
+                    plainAssistantText(
+                        ctx,
+                        MarkdownLite.render("…（已折叠 ${rawText.length - FOLD_PREVIEW_CHARS} 字）"),
+                    ),
+                )
+            }
+        }
+        if (long) {
+            val toggle = messageActionChip(ctx, if (ui.expanded) "收起" else "展开全文") {
+                ui.expanded = !ui.expanded
+                renderAssistantRich(ui, rawText, citations)
+            }
+            host.addView(
+                toggle,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = ctx.dp(4) },
+            )
+        }
+        if (citations.isNotEmpty()) {
+            val citeBox = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(ctx.dp(10), ctx.dp(7), ctx.dp(10), ctx.dp(7))
+                background = ctx.roundedDrawable(COLOR_PRIMARY_SOFT, 12f)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = ctx.dp(6) }
+            }
+            citeBox.addView(ctx.label("引用来源", 10.5f, COLOR_PRIMARY_DARK, bold = true))
+            citations.forEachIndexed { index, citation ->
+                citeBox.addView(
+                    ctx.label("[${index + 1}] $citation", 10.5f, COLOR_MUTED).apply {
+                        setPadding(0, ctx.dp(2), 0, 0)
+                    },
+                )
+            }
+            host.addView(citeBox)
+        }
+        val firstText = (0 until host.childCount)
+            .map { host.getChildAt(it) }
+            .firstOrNull { it is TextView }
+        if (firstText is TextView) ui.content = firstText
+    }
+
+    private fun plainAssistantText(ctx: Context, content: CharSequence): TextView =
+        TextView(ctx).apply {
+            textSize = 15f
+            includeFontPadding = false
+            setLineSpacing(0f, 1.18f)
+            setTextColor(COLOR_TEXT)
+            text = content
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+
+    private fun buildCodeBlockView(ctx: Context, language: String, code: String): LinearLayout {
+        val block = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ctx.roundedDrawable(COLOR_SURFACE_SOFT, 12f, COLOR_BORDER)
+            setPadding(ctx.dp(10), ctx.dp(6), ctx.dp(10), ctx.dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = ctx.dp(4)
+                bottomMargin = ctx.dp(4)
+            }
+        }
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            ctx.monoLabel(
+                language.ifBlank { "CODE" }.uppercase(Locale.US).take(16),
+                9.5f,
+                COLOR_MUTED,
+                bold = true,
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            },
+        )
+        header.addView(messageActionChip(ctx, "复制代码") { copyToClipboard(code) })
+        block.addView(header)
+        block.addView(
+            TextView(ctx).apply {
+                text = code
+                textSize = 12.5f
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextColor(COLOR_TEXT)
+                includeFontPadding = false
+                setLineSpacing(0f, 1.12f)
+                setTextIsSelectable(true)
+                setPadding(0, ctx.dp(4), 0, 0)
+            },
+        )
+        return block
+    }
+
+    private fun addToolCardView(card: ChatMessage) {
+        val ctx = requireContext()
+        emptyState?.let { state ->
+            transcript.removeView(state)
+            emptyState = null
+        }
+        val wrapper = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ctx.roundedDrawable(COLOR_SURFACE_SOFT, 14f, COLOR_BORDER)
+            setPadding(ctx.dp(11), ctx.dp(8), ctx.dp(11), ctx.dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = ctx.dp(4)
+                bottomMargin = ctx.dp(6)
+            }
+        }
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            ctx.label(
+                "🔧 工具 · ${card.toolName ?: "未知"}",
+                11.5f,
+                if (card.toolError) COLOR_ERROR else COLOR_PRIMARY_DARK,
+                bold = true,
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            },
+        )
+        val toggle = ctx.label("展开", 11f, COLOR_PRIMARY, bold = true).apply {
+            isClickable = true
+            isFocusable = true
+            setPadding(ctx.dp(8), ctx.dp(2), ctx.dp(2), ctx.dp(2))
+        }
+        header.addView(toggle)
+        wrapper.addView(header)
+        if (!card.toolArgs.isNullOrBlank()) {
+            wrapper.addView(
+                ctx.label("参数：${card.toolArgs}", 10.5f, COLOR_MUTED).apply {
+                    setPadding(0, ctx.dp(3), 0, 0)
+                },
+            )
+        }
+        val detail = ctx.label(
+            if (card.toolError) "错误：${card.toolResult.orEmpty()}" else card.toolResult.orEmpty(),
+            11f,
+            if (card.toolError) COLOR_ERROR else COLOR_TEXT,
+        ).apply {
+            visibility = View.GONE
+            setPadding(0, ctx.dp(4), 0, 0)
+        }
+        wrapper.addView(detail)
+        toggle.setOnClickListener {
+            val show = detail.visibility != View.VISIBLE
+            detail.visibility = if (show) View.VISIBLE else View.GONE
+            toggle.text = if (show) "收起" else "展开"
+        }
+        transcript.addView(wrapper)
+        scroll.post { if (viewAlive) scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun showEditMessageDialog(index: Int, fullText: String) {
+        if (!isAdded) return
+        val ctx = requireContext()
+        val marker = Regex("\\n\\n【附件 \\d+：")
+        val editable = marker.find(fullText)?.let { fullText.substring(0, it.range.first).trimEnd() }
+            ?: fullText
+        val field = EditText(ctx).apply {
+            setText(editable)
+            textSize = 14f
+            minLines = 2
+            maxLines = 6
+            setSelection(text?.length ?: 0)
+            setPadding(ctx.dp(12), ctx.dp(10), ctx.dp(12), ctx.dp(10))
+        }
+        val remaining = (vm.messages.value.size - index - 1).coerceAtLeast(0)
+        AlertDialog.Builder(ctx)
+            .setTitle("编辑并重新发送")
+            .setMessage(
+                if (remaining > 0) "保存后将从这条消息重新发送，其后的 $remaining 条消息会被删除。"
+                else "保存后将重新发送这条消息。",
+            )
+            .setView(field)
+            .setPositiveButton("重新发送") { _, _ ->
+                val text = field.text.toString().trim()
+                if (text.isEmpty()) {
+                    setStatus("消息内容不能为空", StatusTone.WARN)
+                    return@setPositiveButton
+                }
+                val error = vm.editAndResend(index, text)
+                if (error != null) {
+                    setStatus(error, StatusTone.ERROR)
+                } else {
+                    pendingTool = null
+                    updateQuickToolUi()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun regenerateLastMessage() {
+        if (!isAdded) return
+        val error = vm.regenerateLast()
+        if (error != null) {
+            setStatus(error, StatusTone.WARN)
+            return
+        }
+        pendingTool = null
+        updateQuickToolUi()
+        status.text = "正在重新生成…"
+        status.setTextColor(COLOR_PRIMARY)
     }
 
     private fun userDisplayText(text: String): String {
@@ -1143,48 +1791,75 @@ class ChatFragment : Fragment() {
             "📎 已附加 $count 个文件（内容已纳入上下文）"
     }
 
-    private fun importAttachment(uri: Uri) {
-        val currentApp = app ?: return
-        if (attachments.size >= MAX_CHAT_ATTACHMENTS) {
-            status.text = getString(R.string.chat_max_attachments, MAX_CHAT_ATTACHMENTS)
-            status.setTextColor(COLOR_WARN)
-            return
+    private fun showAttachMenu() {
+        if (!isAdded) return
+        val options = arrayOf("选择文件或图片", "拍照")
+        AlertDialog.Builder(requireContext())
+            .setTitle("添加附件")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> attachmentPicker.launch(arrayOf("*/*"))
+                    1 -> takePhoto()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun takePhoto() {
+        val ctx = requireContext()
+        val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, "photo-${System.currentTimeMillis()}.jpg")
+        cameraFile = file
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                ctx,
+                "${ctx.packageName}.fileprovider",
+                file,
+            )
+            cameraLauncher.launch(uri)
+        } catch (t: Throwable) {
+            cameraFile = null
+            file.delete()
+            setStatus("无法启动相机：${t.message ?: t.javaClass.simpleName}", StatusTone.ERROR)
         }
+    }
+
+    private fun importAttachments(uris: List<Uri>) {
+        val currentApp = app ?: return
+        if (uris.isEmpty()) return
         status.text = "正在读取附件…"
         status.setTextColor(COLOR_MUTED)
         viewLifecycleOwner.lifecycleScope.launch {
+            for (uri in uris) {
+                try {
+                    val attachment = withContext(Dispatchers.IO) { currentApp.attachmentStore.import(uri) }
+                    acceptAttachment(attachment)
+                } catch (t: Throwable) {
+                    if (!isAdded) return@launch
+                    status.text = getString(
+                        R.string.chat_attachment_add_failed,
+                        t.message ?: t.javaClass.simpleName,
+                    )
+                    status.setTextColor(COLOR_ERROR)
+                }
+            }
+        }
+    }
+
+    private fun importCameraFile(file: File) {
+        val currentApp = app ?: return
+        status.text = "正在处理照片…"
+        status.setTextColor(COLOR_MUTED)
+        viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val attachment = withContext(Dispatchers.IO) { currentApp.attachmentStore.import(uri) }
-                if (!isAdded) {
-                    currentApp.attachmentStore.delete(attachment)
-                    return@launch
+                val attachment = withContext(Dispatchers.IO) {
+                    currentApp.attachmentStore.importFromFile(file, file.name)
                 }
-                if (attachment.kind == AttachmentKind.IMAGE) {
-                    val selected = currentApp.modelStore.selectedId()?.let { currentApp.modelStore.find(it) }
-                    val mmProj = selected?.mmProjPath?.takeIf { it.isNotBlank() }?.let { File(it) }
-                    if (selected == null || mmProj == null || !mmProj.isFile) {
-                        currentApp.attachmentStore.delete(attachment)
-                        status.text = getString(R.string.chat_mmproj_missing)
-                        status.setTextColor(COLOR_WARN)
-                        return@launch
-                    }
-                    if (attachments.any { it.kind == AttachmentKind.IMAGE }) {
-                        currentApp.attachmentStore.delete(attachment)
-                        status.text = "每条消息目前仅支持 1 张图片"
-                        status.setTextColor(COLOR_WARN)
-                        return@launch
-                    }
-                    attachments.add(attachment)
-                    renderAttachments()
-                    status.text = getString(R.string.chat_image_added, selected.displayName)
-                    status.setTextColor(COLOR_PRIMARY)
-                    return@launch
-                }
-                attachments.add(attachment)
-                renderAttachments()
-                status.text = getString(R.string.chat_attachment_added, attachment.name)
-                status.setTextColor(COLOR_PRIMARY)
+                file.delete()
+                acceptAttachment(attachment)
             } catch (t: Throwable) {
+                file.delete()
                 if (!isAdded) return@launch
                 status.text = getString(
                     R.string.chat_attachment_add_failed,
@@ -1193,6 +1868,52 @@ class ChatFragment : Fragment() {
                 status.setTextColor(COLOR_ERROR)
             }
         }
+    }
+
+    private fun acceptAttachment(attachment: ChatAttachment) {
+        val currentApp = app ?: return
+        if (!isAdded) {
+            currentApp.attachmentStore.delete(attachment)
+            return
+        }
+        if (attachment.kind == AttachmentKind.IMAGE) {
+            val selected = currentApp.modelStore.selectedId()?.let { currentApp.modelStore.find(it) }
+            val mmProj = selected?.mmProjPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+            if (selected == null || mmProj == null || !mmProj.isFile) {
+                currentApp.attachmentStore.delete(attachment)
+                status.text = getString(R.string.chat_mmproj_missing)
+                status.setTextColor(COLOR_WARN)
+                return
+            }
+            val limit = ChatBudget.maxChatImages(currentApp.deviceProfile().totalRamBytes)
+            if (attachments.count { it.kind == AttachmentKind.IMAGE } >= limit) {
+                currentApp.attachmentStore.delete(attachment)
+                status.text = if (limit <= 1) {
+                    "本机内存档位每条消息最多 1 张图片"
+                } else {
+                    "每条消息最多 $limit 张图片（按本机内存自动限制）"
+                }
+                status.setTextColor(COLOR_WARN)
+                return
+            }
+        }
+        if (attachments.size >= MAX_CHAT_ATTACHMENTS) {
+            currentApp.attachmentStore.delete(attachment)
+            status.text = getString(R.string.chat_max_attachments, MAX_CHAT_ATTACHMENTS)
+            status.setTextColor(COLOR_WARN)
+            return
+        }
+        attachments.add(attachment)
+        renderAttachments()
+        status.text = if (attachment.kind == AttachmentKind.IMAGE) {
+            val selectedName = currentApp.modelStore.selectedId()
+                ?.let { currentApp.modelStore.find(it)?.displayName }
+                ?: attachment.name
+            getString(R.string.chat_image_added, selectedName)
+        } else {
+            getString(R.string.chat_attachment_added, attachment.name)
+        }
+        status.setTextColor(COLOR_PRIMARY)
     }
 
     private fun renderAttachments() {
@@ -1251,7 +1972,7 @@ class ChatFragment : Fragment() {
     private fun sendMessage() {
         if (vm.isBusy()) return
         val currentApp = app ?: return
-        when (val prepared = vm.prepareSend(input.text.toString(), attachments.toList())) {
+        when (val prepared = vm.prepareSend(input.text.toString(), attachments.toList(), pendingTool)) {
             SendPreparation.Ignored -> return
             is SendPreparation.Rejected -> {
                 status.text = prepared.status
@@ -1264,18 +1985,24 @@ class ChatFragment : Fragment() {
                 input.text.clear()
                 draftInput = ""
                 if (attachments.isNotEmpty()) {
-                    val directImageId = prepared.imageAttachment?.id
+                    val imageIds = prepared.imageAttachments.map { it.id }.toSet()
                     attachments.forEach { attachment ->
-                        if (attachment.id != directImageId) {
+                        if (attachment.id !in imageIds) {
                             currentApp.attachmentStore.delete(attachment)
                         }
                     }
                     attachments.clear()
                     renderAttachments()
                 }
+                pendingTool = null
+                updateQuickToolUi()
                 resetTurnUi()
                 vm.startTurn(prepared)
-                turnUserView = addMessageView(ChatMessage.USER, prepared.messageText).container
+                turnUserView = addMessageView(
+                    ChatMessage.USER,
+                    prepared.messageText,
+                    vm.messages.value.lastIndex,
+                ).container
             }
         }
     }
@@ -1287,6 +2014,8 @@ class ChatFragment : Fragment() {
     private fun clearConversation() {
         val currentApp = app
         draftInput = ""
+        pendingTool = null
+        updateQuickToolUi()
         val interruptedVoice = interruptVoice()
         if (interruptedVoice != null && currentApp != null) {
             currentApp.ioScope.launch { cleanupVoiceRun(interruptedVoice) }
@@ -1589,7 +2318,9 @@ class ChatFragment : Fragment() {
 
     private companion object {
         const val CHAT_TTS_THREADS = 2
-        const val MAX_CHAT_ATTACHMENTS = 4
+        const val MAX_CHAT_ATTACHMENTS = 8
         const val MESSAGE_WINDOW = 60
+        const val FOLD_THRESHOLD_CHARS = 1200
+        const val FOLD_PREVIEW_CHARS = 800
     }
 }

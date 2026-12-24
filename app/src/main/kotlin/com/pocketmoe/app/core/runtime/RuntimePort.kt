@@ -44,6 +44,13 @@ data class LoadConfig(
     val excludeBackends: Set<RuntimeBackend> = emptySet(),
 )
 
+/** One packed RGB888 image (3 bytes per pixel, row-major) to send with a prompt. */
+data class ImageInput(
+    val rgb: ByteArray,
+    val width: Int,
+    val height: Int,
+)
+
 data class GenerateRequest(
     val prompt: String,
     val maxTokens: Int = 512,
@@ -54,6 +61,8 @@ data class GenerateRequest(
     val imageHeight: Int = 0,
     val repeatPenalty: Float = 1.1f,
     val minP: Float = 0.05f,
+    /** Multi-image input; when non-empty it takes precedence over [imageRgb]. */
+    val images: List<ImageInput> = emptyList(),
 )
 
 data class PromptMessage(

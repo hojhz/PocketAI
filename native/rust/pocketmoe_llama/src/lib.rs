@@ -1233,6 +1233,24 @@ fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|window| window == needle)
 }
 
+/// Counts non-overlapping occurrences of `needle` in `haystack`.
+fn count_occurrences(haystack: &[u8], needle: &[u8]) -> usize {
+    if needle.is_empty() {
+        return 0;
+    }
+    let mut count = 0usize;
+    let mut index = 0usize;
+    while index + needle.len() <= haystack.len() {
+        if &haystack[index..index + needle.len()] == needle {
+            count += 1;
+            index += needle.len();
+        } else {
+            index += 1;
+        }
+    }
+    count
+}
+
 /// Tokenize a prompt with a pre-sized buffer (one allocation in the common
 /// case) instead of first counting tokens and then filling a second buffer.
 fn tokenize_prompt(
@@ -1276,13 +1294,169 @@ fn tokenize_prompt(
     }
 }
 
-unsafe fn native_start_prompt_with_image_impl(
+const MAX_PROMPT_IMAGES: usize = 8;
+
+/// Pixel data read from one JNI image argument before it is handed to mtmd.
+struct PromptImage {
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
+/// Image arguments as received over JNI. `Single` preserves the legacy
+/// single-image validation order; `Multiple` is the multi-image entry point.
+enum PromptImageSource {
+    Single {
+        rgb: jbyteArray,
+        width: jint,
+        height: jint,
+    },
+    Multiple {
+        rgbs: jobjectArray,
+        widths: jintArray,
+        heights: jintArray,
+    },
+}
+
+struct MultiImageMetadata {
+    count: usize,
+    widths: Vec<jint>,
+    heights: Vec<jint>,
+}
+
+unsafe fn read_image_pixels(
     env: JniEnvPtr,
-    handle: jlong,
-    jprompt: jstring,
     rgb: jbyteArray,
     width: jint,
     height: jint,
+) -> Result<PromptImage, String> {
+    if rgb.is_null() {
+        return Err("image data is missing".to_string());
+    }
+    if width <= 0 || height <= 0 || width > 16_384 || height > 16_384 {
+        return Err("image dimensions are invalid".to_string());
+    }
+    let expected_len = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|value| value.checked_mul(3));
+    let expected_len = match expected_len {
+        Some(value) => value,
+        None => return Err("image dimensions are too large".to_string()),
+    };
+    let array_len = jni::get_array_length(env, rgb);
+    if array_len < 0 || array_len as usize != expected_len {
+        return Err("image RGB buffer size mismatch".to_string());
+    }
+    let mut pixels = vec![0u8; expected_len];
+    jni::get_byte_array_region(env, rgb, 0, array_len, pixels.as_mut_ptr() as *mut jbyte);
+    if jni::exception_check(env) {
+        return Err("failed to read image data".to_string());
+    }
+    Ok(PromptImage {
+        width: width as u32,
+        height: height as u32,
+        pixels,
+    })
+}
+
+/// Validates the array shapes without touching pixel data so callers can
+/// reject a marker count mismatch before copying megabytes of RGB bytes.
+unsafe fn read_multi_image_metadata(
+    env: JniEnvPtr,
+    rgbs: jobjectArray,
+    widths: jintArray,
+    heights: jintArray,
+) -> Result<MultiImageMetadata, String> {
+    if rgbs.is_null() {
+        return Err("image data is missing".to_string());
+    }
+    if widths.is_null() || heights.is_null() {
+        return Err("image dimensions are missing".to_string());
+    }
+    let raw_count = jni::get_array_length(env, rgbs);
+    if jni::exception_check(env) || raw_count < 0 {
+        return Err("failed to read image data".to_string());
+    }
+    if raw_count == 0 {
+        return Err("no images".to_string());
+    }
+    let count = raw_count as usize;
+    if count > MAX_PROMPT_IMAGES {
+        return Err(format!("too many images (maximum is {})", MAX_PROMPT_IMAGES));
+    }
+    let width_len = jni::get_array_length(env, widths);
+    let height_len = jni::get_array_length(env, heights);
+    if jni::exception_check(env) || width_len != raw_count || height_len != raw_count {
+        return Err("image dimensions count does not match image count".to_string());
+    }
+    let mut width_values: Vec<jint> = vec![0; count];
+    jni::get_int_array_region(env, widths, 0, raw_count, width_values.as_mut_ptr());
+    let mut height_values: Vec<jint> = vec![0; count];
+    jni::get_int_array_region(env, heights, 0, raw_count, height_values.as_mut_ptr());
+    if jni::exception_check(env) {
+        return Err("failed to read image dimensions".to_string());
+    }
+    Ok(MultiImageMetadata {
+        count,
+        widths: width_values,
+        heights: height_values,
+    })
+}
+
+unsafe fn read_multi_image_pixels(
+    env: JniEnvPtr,
+    rgbs: jobjectArray,
+    metadata: &MultiImageMetadata,
+) -> Result<Vec<PromptImage>, String> {
+    let mut images = Vec::with_capacity(metadata.count);
+    for index in 0..metadata.count {
+        let element = jni::get_object_array_element(env, rgbs, index as jsize);
+        if jni::exception_check(env) {
+            if !element.is_null() {
+                jni::delete_local_ref(env, element);
+            }
+            return Err("failed to read image data".to_string());
+        }
+        if element.is_null() {
+            return Err("image data is missing".to_string());
+        }
+        let pixels = read_image_pixels(
+            env,
+            element as jbyteArray,
+            metadata.widths[index],
+            metadata.heights[index],
+        );
+        jni::delete_local_ref(env, element);
+        images.push(pixels?);
+    }
+    Ok(images)
+}
+
+struct MtmdBitmapGuard(*mut ffi::mtmd_bitmap);
+
+impl Drop for MtmdBitmapGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { ffi::mtmd_bitmap_free(self.0) };
+        }
+    }
+}
+
+struct MtmdChunksGuard(*mut ffi::mtmd_input_chunks);
+
+impl Drop for MtmdChunksGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { ffi::mtmd_input_chunks_free(self.0) };
+        }
+    }
+}
+
+unsafe fn native_start_prompt_with_images_impl(
+    env: JniEnvPtr,
+    handle: jlong,
+    jprompt: jstring,
+    source: PromptImageSource,
     temperature: jfloat,
     top_p: jfloat,
     repeat_penalty: jfloat,
@@ -1341,47 +1515,58 @@ unsafe fn native_start_prompt_with_image_impl(
         return PROMPT_ERROR;
     }
 
-    if rgb.is_null() {
-        set_error("image data is missing");
-        return PROMPT_ERROR;
-    }
-    if width <= 0 || height <= 0 || width > 16_384 || height > 16_384 {
-        set_error("image dimensions are invalid");
-        return PROMPT_ERROR;
-    }
-    let expected_len = (width as usize)
-        .checked_mul(height as usize)
-        .and_then(|value| value.checked_mul(3));
-    let expected_len = match expected_len {
-        Some(value) => value,
-        None => {
-            set_error("image dimensions are too large");
-            return PROMPT_ERROR;
+    let images: Vec<PromptImage> = match source {
+        PromptImageSource::Single { rgb, width, height } => {
+            match read_image_pixels(env, rgb, width, height) {
+                Ok(image) => vec![image],
+                Err(message) => {
+                    set_error(&message);
+                    return PROMPT_ERROR;
+                }
+            }
+        }
+        PromptImageSource::Multiple { rgbs, widths, heights } => {
+            let metadata = match read_multi_image_metadata(env, rgbs, widths, heights) {
+                Ok(value) => value,
+                Err(message) => {
+                    set_error(&message);
+                    return PROMPT_ERROR;
+                }
+            };
+            // Every image needs its own media marker, in order.
+            if count_occurrences(&prompt, marker_bytes) != metadata.count {
+                set_error("prompt media marker count does not match image count");
+                return PROMPT_ERROR;
+            }
+            match read_multi_image_pixels(env, rgbs, &metadata) {
+                Ok(value) => value,
+                Err(message) => {
+                    set_error(&message);
+                    return PROMPT_ERROR;
+                }
+            }
         }
     };
-    let array_len = jni::get_array_length(env, rgb);
-    if array_len < 0 || array_len as usize != expected_len {
-        set_error("image RGB buffer size mismatch");
-        return PROMPT_ERROR;
-    }
-    let mut pixels = vec![0u8; expected_len];
-    jni::get_byte_array_region(env, rgb, 0, array_len, pixels.as_mut_ptr() as *mut jbyte);
-    if jni::exception_check(env) {
-        set_error("failed to read image data");
-        return PROMPT_ERROR;
-    }
 
-    let bitmap = ffi::mtmd_bitmap_init(width as u32, height as u32, pixels.as_ptr());
-    if bitmap.is_null() {
-        set_error("mtmd_bitmap_init failed");
-        return PROMPT_ERROR;
+    let mut bitmaps: Vec<MtmdBitmapGuard> = Vec::with_capacity(images.len());
+    for image in &images {
+        let bitmap = ffi::mtmd_bitmap_init(image.width, image.height, image.pixels.as_ptr());
+        if bitmap.is_null() {
+            set_error("mtmd_bitmap_init failed");
+            return PROMPT_ERROR;
+        }
+        bitmaps.push(MtmdBitmapGuard(bitmap));
     }
     let chunks = ffi::mtmd_input_chunks_init();
     if chunks.is_null() {
-        ffi::mtmd_bitmap_free(bitmap);
         set_error("mtmd_input_chunks_init failed");
         return PROMPT_ERROR;
     }
+    let chunks = MtmdChunksGuard(chunks);
+    let bitmap_ptrs: Vec<*const ffi::mtmd_bitmap> = bitmaps
+        .iter()
+        .map(|bitmap| bitmap.0 as *const ffi::mtmd_bitmap)
+        .collect();
 
     let outcome: Result<(i32, llama_pos), String> = (|| {
         let input_text = ffi::mtmd_input_text {
@@ -1390,18 +1575,17 @@ unsafe fn native_start_prompt_with_image_impl(
             add_special: false,
             parse_special: true,
         };
-        let bitmaps: [*const ffi::mtmd_bitmap; 1] = [bitmap as *const ffi::mtmd_bitmap];
         let tokenize_result = ffi::mtmd_tokenize(
             state.mtmd,
-            chunks,
+            chunks.0,
             &input_text,
-            bitmaps.as_ptr(),
-            1,
+            bitmap_ptrs.as_ptr(),
+            bitmap_ptrs.len(),
         );
         if tokenize_result != 0 {
             return Err(format!("mtmd_tokenize failed with status {}", tokenize_result));
         }
-        let prompt_tokens_raw = ffi::mtmd_helper_get_n_tokens(chunks);
+        let prompt_tokens_raw = ffi::mtmd_helper_get_n_tokens(chunks.0);
         if prompt_tokens_raw == 0 || prompt_tokens_raw > i32::MAX as usize {
             return Err("multimodal prompt produced no tokens".to_string());
         }
@@ -1457,7 +1641,7 @@ unsafe fn native_start_prompt_with_image_impl(
         let eval_result = ffi::mtmd_helper_eval_chunks(
             state.mtmd,
             state.context,
-            chunks,
+            chunks.0,
             0,
             0,
             batch_capacity,
@@ -1482,9 +1666,7 @@ unsafe fn native_start_prompt_with_image_impl(
         Ok((prompt_tokens, new_n_past))
     })();
 
-    ffi::mtmd_input_chunks_free(chunks);
-    ffi::mtmd_bitmap_free(bitmap);
-
+    // `bitmaps` / `chunks` guards free every C allocation on all exit paths.
     match outcome {
         Ok((prompt_tokens, new_n_past)) => {
             state.prompt_tokens = prompt_tokens;
@@ -1507,6 +1689,30 @@ unsafe fn native_start_prompt_with_image_impl(
             }
         }
     }
+}
+
+unsafe fn native_start_prompt_with_image_impl(
+    env: JniEnvPtr,
+    handle: jlong,
+    jprompt: jstring,
+    rgb: jbyteArray,
+    width: jint,
+    height: jint,
+    temperature: jfloat,
+    top_p: jfloat,
+    repeat_penalty: jfloat,
+    min_p: jfloat,
+) -> jint {
+    native_start_prompt_with_images_impl(
+        env,
+        handle,
+        jprompt,
+        PromptImageSource::Single { rgb, width, height },
+        temperature,
+        top_p,
+        repeat_penalty,
+        min_p,
+    )
 }
 
 unsafe fn native_start_prompt_impl(
@@ -2362,6 +2568,45 @@ pub unsafe extern "system" fn Java_com_pocketmoe_app_nativebridge_LlamaJni_nativ
         Ok(result) => result,
         Err(payload) => {
             set_error_from_panic("nativeStartPromptWithImage", payload.as_ref());
+            PROMPT_ERROR
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_pocketmoe_app_nativebridge_LlamaJni_nativeStartPromptWithImages(
+    env: JniEnvPtr,
+    _this: jobject,
+    handle: jlong,
+    jprompt: jstring,
+    rgbs: jobjectArray,
+    widths: jintArray,
+    heights: jintArray,
+    temperature: jfloat,
+    top_p: jfloat,
+    repeat_penalty: jfloat,
+    min_p: jfloat,
+) -> jint {
+    match catch_unwind(AssertUnwindSafe(|| unsafe {
+        native_start_prompt_with_images_impl(
+            env,
+            handle,
+            jprompt,
+            PromptImageSource::Multiple {
+                rgbs,
+                widths,
+                heights,
+            },
+            temperature,
+            top_p,
+            repeat_penalty,
+            min_p,
+        )
+    })) {
+        Ok(result) => result,
+        Err(payload) => {
+            set_error_from_panic("nativeStartPromptWithImages", payload.as_ref());
             PROMPT_ERROR
         }
     }

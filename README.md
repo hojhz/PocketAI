@@ -6,27 +6,35 @@ PocketAI是一个面向小内存 Android 旗舰手机的本地大模型运行时
 
 ## 当前状态
 
-`v0.1.0` 开发预览工程。2026-12-22 工程验证已完成两 flavor
-单元测试（各 45 项）、Lint（0 error）、debug/androidTest 构建，以及 Redmi K100 Pro Max
-上的 NPU 真机 5/5 测试与 CPU 自动回退冒烟；10 轮稳定性与正式基准仍按
-`docs/testing.md`、`docs/benchmark.md` 执行和留档。
+`v0.1.1` 开发预览（`versionCode 2`）。在 v0.1.0（两 flavor 单测、Lint 与
+Redmi K100 Pro Max NPU/CPU 冒烟）的基础上，新增本地知识库 RAG、受控工具调用与快捷技能、
+预设助手/提示词模板、对话体验补齐（重生成/编辑重发/复制/代码块复制/折叠/多图与拍照/
+会话重命名置顶导出）以及 ZIP 备份与恢复。JVM 单测、Lint 与构建结果见
+[docs/implementation-status.md](docs/implementation-status.md)；真机回归清单见 HANDOFF §9，
+最新功能尚未在真机上验证。
 
 | 能力 | 状态 |
 |---|---|
 | 设备检测：内存 / 存储 / CPU / ABI / GPU / Android 版本 | 已实现 |
 | Java 层设备预算与 12GB 安全预设（4096 上下文、单并发） | 已实现 |
 | SAF 导入 GGUF、应用内在线下载（ModelScope 优先 / 镜像回退 / 断点续传）、主模型 + 视觉投影（mmproj）、SHA-256、GGUF 头解析 | 已实现 |
+| 模型卡片「无限制（Abliterated）」开关：切换 Huihui-Qwen3.5 无限制 GGUF 变体（含 mmproj） | 已实现 |
 | 对话页附件：文本/代码/JSON/CSV、`.docx` 与图片（Qwen3.5 + mmproj 直接看图，mtmd） | 已实现 |
-| ZipVoice 声音模型在线下载、校验、安全解压与自动导入 | 已实现，待真机验证 |
+| ZipVoice 声音模型在线下载、校验、安全解压与自动导入 | 已实现|
 | `RuntimePort` 抽象与 llama.cpp JNI 适配层（Rust cdylib） | 已实现；桥接源码在 `native/rust/pocketmoe_llama`，CPU flavor 需 `git submodule update --init` 后构建 |
 | 自动后端选择（NPU → OpenCL → CPU，加载失败依次回退） | 已实现；手动后端只尝试指定项，不回退到其他后端 |
-| 实验性 Hexagon NPU / Adreno OpenCL flavor | 已实现，需先下载固定版本预编译库；以真机测试报告为准 |
+| 实验性 Hexagon NPU / Adreno OpenCL flavor | 已实现，需先下载固定版本预编译库 |
 | 流式输出、停止生成、轻量 Markdown、会话保存与清空 | 已实现 |
 | ZipVoice-Distill FP32 本地语音与对话语音回复（实验性） | 对话页声音设置及自动播报/逐条重播已接入；CPU/ONNX Runtime，尚未使用 Hexagon NPU |
 | 实时解码速度、内存压力、电量、温度状态 | 已实现 |
 | 内置基准测试与 JSON 报告导出 | 已实现 |
 | 推理本地运行、无账号、无遥测、无模型捆绑 | 推理不联网；仅用户主动下载模型时使用 INTERNET |
-| Vulkan GPU、9B 实验档、知识库 | v0.2 计划，未实现 |
+| 预设助手 / 提示词模板（内置 7 个 + 自定义增删改、按会话应用） | v0.1.1 已实现，待真机验证 |
+| 本地知识库 / RAG（TXT/MD/DOCX/HTML、粘贴文本、SQLite + FTS4 bigram、Top-K 引用） | v0.1.1 已实现，待真机验证；PDF 与 embedding 模型未实现 |
+| 工具调用 / 快捷技能（计算器、日期时间、联网搜索、知识库检索，每轮最多 3 次） | v0.1.1 已实现，待真机验证；联网搜索保持默认关闭 |
+| 对话体验：重生成/编辑重发、复制、代码块复制、长消息折叠、多图与拍照、会话重命名/置顶/导出 | v0.1.1 已实现，待真机验证 |
+| 备份与恢复（ZIP + manifest 校验、合并/替换、自动回滚，不含模型权重） | v0.1.1 已实现，待真机验证 |
+| Vulkan GPU、9B 实验档 | v0.2 计划，未实现 |
 | Qwen4-35B-A3B MoE 流式加载 | 研究轨道，未实现 |
 
 底层仍保留 `cpu` 与 `npu` 两个 runtime flavor，用于隔离原生库并在许可受限时提供纯 CPU

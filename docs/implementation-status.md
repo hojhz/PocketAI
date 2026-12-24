@@ -24,6 +24,34 @@
 | 流式输出、停止生成、Markdown | `.../ui/ChatFragment.kt`、`.../core/text/MarkdownLite.kt` |
 | 基准测试与 JSON 导出 | `.../core/benchmark/`、`.../ui/BenchmarkFragment.kt` |
 | 仅 `INTERNET` 权限（仅用户主动模型下载使用） | `app/src/main/AndroidManifest.xml` |
+| 0.1.1 本地知识库 / RAG（TXT/MD/DOCX/HTML、粘贴文本、切块、SQLite+FTS4 bigram、Top-K 引用） | `.../core/rag/`、`.../ui/KnowledgeFragment.kt`、`.../ui/ChatViewModel.kt` |
+| 0.1.1 工具调用 / 快捷技能（计算器/日期时间/联网搜索/知识库检索） | `.../core/tools/`、`.../ui/ChatViewModel.kt`、`.../ui/ChatFragment.kt`、`SettingsFragment.kt` |
+| 0.1.1 预设助手 / 提示词模板 | `.../core/presets/AssistantPreset.kt`、`.../core/data/PresetStore.kt`、`.../ui/PresetFragment.kt` |
+| 0.1.1 对话体验（重生成/编辑重发/复制/代码块复制/折叠/多图+拍照/会话重命名置顶导出） | `.../ui/ChatViewModel.kt`、`.../ui/ChatFragment.kt`、`.../core/text/CodeFences.kt`、`.../core/runtime/RuntimePort.kt`、`native/rust/pocketmoe_llama/src/lib.rs` |
+| 0.1.1 备份与恢复（ZIP + manifest、校验、合并/替换、回滚） | `.../core/backup/`、`.../ui/BackupFragment.kt`、`.../core/data/SettingsStore.kt` |
+| 相机拍照 FileProvider（无新增权限） | `app/src/main/AndroidManifest.xml`、`app/src/main/res/xml/file_paths.xml` |
+
+## 0.1.1 本地验证状态（2026-12-24）
+
+- 版本：`versionName 0.1.1`、`versionCode 2`；`CHANGELOG.md`、`README.md`、`HANDOFF.md` §13 已同步。
+- JVM 单测：`testCpuDebugUnitTest` 与 `testNpuDebugUnitTest` 各 206 项全部通过
+  （覆盖新增的预设校验/提示词合并、计算器/工具协议/时间、RAG 切块/文本提取/分词打分、
+  备份 ZIP 安全校验/清单校验/往返、多图请求数据类、代码围栏拆分、多图预算与内存档位）。
+- Lint：`lintCpuDebug` / `lintNpuDebug` 各 0 error / 3 warning（与 0.1.0 基线一致：
+  ExifInterface ×1、UsableSpace ×2）。
+- Rust 多图 JNI 桥：`buildRustNativeCpuDebug` / `buildRustNativeNpuDebug` 均成功链接
+  `libpocketmoe_llama.so`（587,360 字节，aarch64，依赖 libllama/libmtmd）；`cargo check` 通过。
+- 仓库检查：`scripts/check-repo.ps1` 输出 `ALL CHECKS PASSED`（同步移除了脚本中对已删除的
+  `docs/benchmark.md`、`docs/testing.md` 的必需项要求，与 `docs/release-process.md` 的既有修改一致）。
+- 未执行：真机安装与回归（`adb devices` 无设备）；
+  多图/拍照、知识库导入与 SQLite FTS 检索/删除、工具卡片与工具循环、预设切换、
+  备份导出/导入/回滚均标为**待真机验证**，不能视为已在设备上通过。
+- 2026-12-24 用户确认后已打包：`assembleUnifiedRelease` 成功；`zipalign -P 16` 对齐与
+  `apksigner` v3 签名通过；产物 `app/build/outputs/apk/unified/release/PocketAI.apk`
+  （35,789,972 字节，SHA-256
+  `9c4e9b7833fef7bc092cd71c7f8be652f50cf4776cf4835954a20209b200e5be`，versionName 0.1.1 / versionCode 2）。
+- 已知限制：PDF 文本提取与本地 embedding 模型未实现；知识库检索首版为 FTS4 + 中文 bigram；
+  相机照片为 FileProvider 原图（>16MB 拒绝）；重生成/编辑重发不恢复已发送的历史图片附件。
 
 ## 本地构建与验证状态（2026-12-22）
 

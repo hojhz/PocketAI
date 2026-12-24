@@ -79,6 +79,70 @@ class SettingsStore(context: Context) {
         get() = prefs.getString("preset_tier", "auto") ?: "auto"
         set(v) = prefs.edit().putString("preset_tier", v).apply()
 
+    /** Per-tool switches (web search keeps its own opt-in flag above). */
+    var calculatorToolEnabled: Boolean
+        get() = prefs.getBoolean("tool_calculator_enabled", true)
+        set(v) = prefs.edit().putBoolean("tool_calculator_enabled", v).apply()
+
+    var dateTimeToolEnabled: Boolean
+        get() = prefs.getBoolean("tool_datetime_enabled", true)
+        set(v) = prefs.edit().putBoolean("tool_datetime_enabled", v).apply()
+
+    var knowledgeToolEnabled: Boolean
+        get() = prefs.getBoolean("tool_knowledge_enabled", true)
+        set(v) = prefs.edit().putBoolean("tool_knowledge_enabled", v).apply()
+
+    /** Snapshot of all settings for backups; never contains credentials (the app has none). */
+    fun exportMap(): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        for ((key, value) in prefs.all) {
+            out[key] = when (value) {
+                is Set<*> -> value.mapNotNull { it as? String }.sorted()
+                is Boolean, is Int, is Long, is Float, is String -> value
+                else -> value?.toString()
+            }
+        }
+        return out
+    }
+
+    /**
+     * Restores a backup settings map. [replace] clears every existing key first
+     * (backup "replace" mode); otherwise incoming keys override existing ones.
+     * Unknown keys are ignored for forward compatibility.
+     */
+    fun restoreMap(values: Map<String, Any?>, replace: Boolean) {
+        val editor = prefs.edit()
+        if (replace) editor.clear()
+        for ((key, value) in values) {
+            when (key) {
+                "context_size", "max_tokens", "threads_override" -> {
+                    val number = (value as? Number)?.toInt() ?: continue
+                    editor.putInt(key, number)
+                }
+                "temperature", "repeat_penalty", "min_p", "top_p" -> {
+                    val number = (value as? Number)?.toFloat() ?: continue
+                    editor.putFloat(key, number)
+                }
+                "web_search_enabled", "tts_auto_speak", "download_use_mirror",
+                "tool_calculator_enabled", "tool_datetime_enabled",
+                "tool_knowledge_enabled" -> {
+                    val flag = value as? Boolean ?: continue
+                    editor.putBoolean(key, flag)
+                }
+                "stop_strings", "system_prompt", "backend_preference", "preset_tier" -> {
+                    val text = value as? String ?: continue
+                    editor.putString(key, text)
+                }
+                KEY_UNCENSORED_MODELS -> {
+                    val set = (value as? List<*>)?.mapNotNull { it as? String }?.toSet() ?: continue
+                    editor.putStringSet(key, set)
+                }
+                else -> Unit
+            }
+        }
+        editor.apply()
+    }
+
     private companion object {
         const val KEY_UNCENSORED_MODELS = "uncensored_models"
     }

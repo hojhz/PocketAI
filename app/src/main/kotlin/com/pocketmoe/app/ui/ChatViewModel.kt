@@ -19,14 +19,26 @@ import com.pocketmoe.app.core.model.DeviceProfile
 import com.pocketmoe.app.core.model.ModelDescriptor
 import com.pocketmoe.app.core.net.SearchResult
 import com.pocketmoe.app.core.net.WebSearchClient
+import com.pocketmoe.app.core.presets.AssistantPreset
+import com.pocketmoe.app.core.presets.AssistantPresets
+import com.pocketmoe.app.core.rag.KnowledgeStore
+import com.pocketmoe.app.core.rag.RetrievalHit
 import com.pocketmoe.app.core.runtime.BackendPreference
 import com.pocketmoe.app.core.runtime.GenerationConfig
 import com.pocketmoe.app.core.runtime.GenerationEvent
 import com.pocketmoe.app.core.runtime.GenerationStats
+import com.pocketmoe.app.core.runtime.ImageInput
 import com.pocketmoe.app.core.runtime.LoadConfig
 import com.pocketmoe.app.core.runtime.PromptMessage
 import com.pocketmoe.app.core.runtime.RuntimeBackend
 import com.pocketmoe.app.core.runtime.RuntimeSession
+import com.pocketmoe.app.core.tools.CalculatorTool
+import com.pocketmoe.app.core.tools.DateTimeTool
+import com.pocketmoe.app.core.tools.ToolCall
+import com.pocketmoe.app.core.tools.ToolOutcome
+import com.pocketmoe.app.core.tools.ToolParse
+import com.pocketmoe.app.core.tools.ToolProtocol
+import com.pocketmoe.app.core.tools.ToolRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -46,8 +58,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal fun backendPreferenceFromSetting(value: String?): BackendPreference =
     BackendPreference.entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
@@ -86,6 +101,7 @@ sealed interface ChatEvent {
         val outcome: TurnOutcome,
         val statusText: String?,
         val restoreInput: String?,
+        val citations: List<String> = emptyList(),
     ) : ChatEvent
 
     data class ConversationLoaded(
@@ -102,6 +118,15 @@ sealed interface ChatEvent {
         val changedCurrent: Boolean = true,
     ) : ChatEvent
 
+    /** Removes the in-progress assistant bubble (a tool call replaced the streamed text). */
+    data class AssistantReset(override val epoch: Long) : ChatEvent
+
+    /** Appends one collapsible tool-call card to the transcript. */
+    data class ToolCard(override val epoch: Long, val message: ChatMessage) : ChatEvent
+
+    /** Asks the transcript to re-render from [ChatViewModel.messages] (edit/regenerate rollback). */
+    data class MessagesChanged(override val epoch: Long, val messageCount: Int) : ChatEvent
+
     data class VoiceAutoSpeak(override val epoch: Long, val text: String) : ChatEvent
 
     data class StopVoice(override val epoch: Long) : ChatEvent
@@ -117,7 +142,8 @@ sealed interface SendPreparation {
         val text: String,
         val messageText: String,
         val model: ModelDescriptor,
-        val imageAttachment: ChatAttachment?,
+        val imageAttachments: List<ChatAttachment> = emptyList(),
+        val forcedTool: String? = null,
     ) : SendPreparation
 }
 
@@ -125,7 +151,10 @@ private class ActiveTurn(
     val epoch: Long,
     val userMessage: ChatMessage,
     val inputText: String,
-    var imageFile: File?,
+    val imageFiles: MutableList<File>,
+    val forcedTool: String? = null,
+    val previousMessages: List<ChatMessage>? = null,
+    val previousInput: String? = null,
 ) {
     val output = StringBuilder()
     var backendName: String = ""
@@ -136,6 +165,7 @@ private class ActiveTurn(
     var finalized: Boolean = false
     var lastRenderNs: Long = 0L
     var contextNotice: String? = null
+    val citations = mutableListOf<String>()
 }
 
 /**
@@ -179,6 +209,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var viewAlive = false
     private var contextPressureCap = Int.MAX_VALUE
     private var activeContextSize = 0
+    private var currentPinned = false
+    private var currentPresetId: String? = null
+    private var currentKnowledgeBaseId: String? = null
+
+    private fun applyConversationMeta(conversation: Conversation) {
+        currentPinned = conversation.pinned
+        currentPresetId = conversation.presetId
+        currentKnowledgeBaseId = conversation.knowledgeBaseId
+    }
+
+    /** Current conversation meta used when persisting messages. */
+    private fun currentMeta(id: String, messages: List<ChatMessage>, title: String = ""): Conversation =
+        Conversation(
+            id = id,
+            title = title,
+            messages = messages,
+            pinned = currentPinned,
+            presetId = currentPresetId,
+            knowledgeBaseId = currentKnowledgeBaseId,
+        )
 
     fun setViewActive(active: Boolean) {
         viewAlive = active
@@ -212,6 +262,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (conversationEpoch == startEpoch) {
                 currentConversationId = conversation.id
+                applyConversationMeta(conversation)
                 _messages.value = conversation.messages
             }
             _conversationLoaded.value = true
@@ -261,6 +312,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     return@withLock
                 }
                 currentConversationId = conversation.id
+                applyConversationMeta(conversation)
                 _messages.value = conversation.messages.toList()
                 emit(ChatEvent.ConversationActionCompleted(epoch, "switch", conversation.messages.size))
             }
@@ -278,13 +330,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val created = app.conversationStore.newConversation()
                 val saved = runCatching {
                     withContext(app.conversationDispatcher) {
-                        app.conversationStore.save(created)
-                        app.conversationStore.select(created.id)
+                        val seeded = created.copy(presetId = currentPresetId)
+                        app.conversationStore.save(seeded)
+                        app.conversationStore.select(seeded.id)
                     }
                 }.isSuccess
                 if (epoch != conversationEpoch) return@withLock
                 if (saved) {
                     currentConversationId = created.id
+                    currentPinned = false
+                    currentKnowledgeBaseId = null
                     _messages.value = emptyList()
                     emit(ChatEvent.ConversationActionCompleted(epoch, "new", 0))
                 } else {
@@ -324,6 +379,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val next = result.getOrNull()
                 if (deletingCurrent && !failed && next != null && epoch == conversationEpoch) {
                     currentConversationId = next.id
+                    applyConversationMeta(next)
                     _messages.value = next.messages.toList()
                 }
                 emit(
@@ -362,13 +418,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             app.conversationStore.delete(oldId)
                             app.deletePromptCachesForConversation(oldId)
                         }
-                        app.conversationStore.save(created)
-                        app.conversationStore.select(created.id)
+                        val seeded = created.copy(presetId = currentPresetId)
+                        app.conversationStore.save(seeded)
+                        app.conversationStore.select(seeded.id)
                     }
                 }
                 if (epoch != conversationEpoch) return@withLock
                 if (result.isSuccess) {
                     currentConversationId = created.id
+                    currentPinned = false
+                    currentKnowledgeBaseId = null
                     _messages.value = emptyList()
                     emit(ChatEvent.ConversationActionCompleted(epoch, "clear", 0))
                 } else {
@@ -385,7 +444,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun prepareSend(rawTextInput: String, attachments: List<ChatAttachment>): SendPreparation {
+    fun prepareSend(
+        rawTextInput: String,
+        attachments: List<ChatAttachment>,
+        forcedTool: String? = null,
+    ): SendPreparation {
         if (job != null || stopJob != null) return SendPreparation.Ignored
         if (!_conversationLoaded.value) {
             return SendPreparation.Rejected("正在加载会话…", null)
@@ -393,14 +456,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         prewarmJob?.cancel()
         prewarmJob = null
         val rawText = rawTextInput.trim()
-        if (rawText.isEmpty() && attachments.isEmpty()) return SendPreparation.Ignored
+        if (rawText.isEmpty() && attachments.isEmpty() && forcedTool != ToolRegistry.DATETIME) {
+            return SendPreparation.Ignored
+        }
         val model = app.modelStore.selectedId()?.let(app.modelStore::find)
             ?: return SendPreparation.Rejected(
                 "请先到「模型」页导入并选择一个 GGUF 模型",
                 null,
             )
-        val directImage = attachments.lastOrNull { it.kind == AttachmentKind.IMAGE }
-        if (directImage != null) {
+        val directImages = attachments.filter { it.kind == AttachmentKind.IMAGE }
+        if (directImages.isNotEmpty()) {
             val mmProj = model.mmProjPath?.takeIf { it.isNotBlank() }?.let { File(it) }
             if (mmProj == null || !mmProj.isFile) {
                 return SendPreparation.Rejected(
@@ -409,7 +474,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
-        val text = rawText.ifEmpty { "请阅读以下附件内容并回答。" }
+        if (!forcedTool.isNullOrBlank()) {
+            when (forcedTool) {
+                ToolRegistry.CALCULATOR ->
+                    if (rawText.isEmpty()) return SendPreparation.Rejected("请先输入要计算的表达式", StatusTone.WARN)
+                ToolRegistry.WEB_SEARCH -> {
+                    if (!app.settings.webSearchEnabled) {
+                        return SendPreparation.Rejected("联网搜索未开启，请先到「设置」开启", StatusTone.WARN)
+                    }
+                    if (rawText.isEmpty()) return SendPreparation.Rejected("请先输入搜索内容", StatusTone.WARN)
+                }
+                ToolRegistry.KNOWLEDGE_SEARCH -> {
+                    if (currentKnowledgeBaseId == null) {
+                        return SendPreparation.Rejected("当前会话未选择知识库", StatusTone.WARN)
+                    }
+                    if (rawText.isEmpty()) return SendPreparation.Rejected("请先输入要检索的问题", StatusTone.WARN)
+                }
+            }
+        }
+        val text = rawText.ifEmpty {
+            if (forcedTool == ToolRegistry.DATETIME) "现在几点？" else "请阅读以下附件内容并回答。"
+        }
         val attachmentBlock = if (attachments.isEmpty()) {
             ""
         } else {
@@ -427,19 +512,32 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             text = text,
             messageText = messageText,
             model = model,
-            imageAttachment = directImage,
+            imageAttachments = directImages,
+            forcedTool = forcedTool?.takeIf { it.isNotBlank() },
         )
     }
 
     fun startTurn(send: SendPreparation.Ready) {
         val userMessage = ChatMessage(ChatMessage.USER, send.messageText)
         _messages.value = _messages.value + userMessage
+        startPreparedTurn(send, userMessage, snapshot = null, previousInput = null)
+    }
+
+    private fun startPreparedTurn(
+        send: SendPreparation.Ready,
+        userMessage: ChatMessage,
+        snapshot: List<ChatMessage>?,
+        previousInput: String?,
+    ) {
         val model = send.model
         val turn = ActiveTurn(
             epoch = conversationEpoch,
             userMessage = userMessage,
             inputText = send.text,
-            imageFile = send.imageAttachment?.let { File(it.localPath) },
+            imageFiles = send.imageAttachments.map { File(it.localPath) }.toMutableList(),
+            forcedTool = send.forcedTool,
+            previousMessages = snapshot,
+            previousInput = previousInput,
         )
         activeTurn = turn
         lastTurn = turn
@@ -465,11 +563,199 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 contextSize = contextSize,
                 effectiveThreads = effectiveThreads,
                 preference = preference,
-                imageAttachment = send.imageAttachment,
+                imageAttachments = send.imageAttachments,
             )
         }
         job = launched
         launched.start()
+    }
+
+    // ---------------------------------------------------------------- replay
+
+    private fun currentModelOrNull(): ModelDescriptor? =
+        app.modelStore.selectedId()?.let(app.modelStore::find)
+
+    fun presetList(): List<AssistantPreset> = app.presetStore.list()
+
+    fun currentPreset(): AssistantPreset {
+        val presets = app.presetStore.list()
+        val wanted = currentPresetId ?: AssistantPresets.GENERAL_ID
+        return presets.firstOrNull { it.id == wanted }
+            ?: presets.firstOrNull { it.id == AssistantPresets.GENERAL_ID }
+            ?: AssistantPresets.builtins().first()
+    }
+
+    fun currentKnowledgeBaseId(): String? = currentKnowledgeBaseId
+
+    fun setConversationPreset(presetId: String?) {
+        viewModelScope.launch {
+            val presets = withContext(Dispatchers.IO) {
+                runCatching { app.presetStore.list() }.getOrDefault(AssistantPresets.builtins())
+            }
+            val resolved = presets.firstOrNull { it.id == presetId }
+                ?: presets.firstOrNull { it.id == AssistantPresets.GENERAL_ID }
+            currentPresetId = resolved?.id?.takeIf { it != AssistantPresets.GENERAL_ID }
+            val defaultBase = resolved?.knowledgeBaseId
+            if (!defaultBase.isNullOrBlank()) {
+                val exists = withContext(Dispatchers.IO) {
+                    runCatching { app.knowledgeStore.findBase(defaultBase) != null }.getOrDefault(false)
+                }
+                if (exists) currentKnowledgeBaseId = defaultBase
+            }
+            persistConversationMeta()
+            emit(ChatEvent.ConversationActionCompleted(conversationEpoch, "meta", _messages.value.size, changedCurrent = false))
+        }
+    }
+
+    fun setKnowledgeBase(baseId: String?) {
+        viewModelScope.launch {
+            val resolved = baseId?.takeIf { it.isNotBlank() }?.let { id ->
+                if (withContext(Dispatchers.IO) {
+                        runCatching { app.knowledgeStore.findBase(id) != null }.getOrDefault(false)
+                    }
+                ) id else null
+            }
+            currentKnowledgeBaseId = resolved
+            persistConversationMeta()
+            emit(ChatEvent.ConversationActionCompleted(conversationEpoch, "meta", _messages.value.size, changedCurrent = false))
+        }
+    }
+
+    private fun persistConversationMeta() {
+        val id = currentConversationId ?: return
+        app.conversationScope.launch {
+            runCatching {
+                val found = app.conversationStore.find(id) ?: return@runCatching
+                app.conversationStore.save(
+                    found.copy(presetId = currentPresetId, knowledgeBaseId = currentKnowledgeBaseId),
+                )
+            }
+        }
+    }
+
+    fun renameConversation(id: String, title: String) {
+        val name = title.trim()
+        if (name.isEmpty()) return
+        val epoch = conversationEpoch
+        app.conversationScope.launch {
+            runCatching {
+                val found = app.conversationStore.find(id) ?: return@runCatching
+                app.conversationStore.save(found.copy(title = name))
+            }
+            emit(ChatEvent.ConversationActionCompleted(epoch, "rename", _messages.value.size, changedCurrent = false))
+        }
+    }
+
+    fun setPinned(id: String, pinned: Boolean) {
+        val epoch = conversationEpoch
+        app.conversationScope.launch {
+            runCatching {
+                val found = app.conversationStore.find(id) ?: return@runCatching
+                app.conversationStore.save(found.copy(pinned = pinned))
+            }
+            emit(ChatEvent.ConversationActionCompleted(epoch, "pin", _messages.value.size, changedCurrent = false))
+        }
+    }
+
+    suspend fun exportConversation(id: String, format: String): String? = withContext(Dispatchers.IO) {
+        val stored = app.conversationStore.find(id) ?: return@withContext null
+        val conversation = if (id == currentConversationId && _conversationLoaded.value) {
+            stored.copy(messages = _messages.value.toList())
+        } else {
+            stored
+        }
+        if (format == "json") {
+            val arr = JSONArray()
+            for (m in conversation.messages) {
+                val o = JSONObject().put("role", m.role).put("text", m.text).put("timestamp", m.timestamp)
+                if (m.citations.isNotEmpty()) o.put("citations", JSONArray(m.citations))
+                m.toolName?.let { o.put("toolName", it) }
+                m.toolArgs?.let { o.put("toolArgs", it) }
+                m.toolResult?.let { o.put("toolResult", it) }
+                if (m.toolError) o.put("toolError", true)
+                arr.put(o)
+            }
+            JSONObject()
+                .put("id", conversation.id)
+                .put("title", conversation.title)
+                .put("createdAt", conversation.createdAt)
+                .put("updatedAt", conversation.updatedAt)
+                .put("pinned", conversation.pinned)
+                .put("presetId", conversation.presetId ?: JSONObject.NULL)
+                .put("knowledgeBaseId", conversation.knowledgeBaseId ?: JSONObject.NULL)
+                .put("messages", arr)
+                .toString(2)
+        } else {
+            buildString {
+                append("# ").append(conversation.title).append("\n\n")
+                for (m in conversation.messages) {
+                    when (m.role) {
+                        ChatMessage.USER -> append("**用户**\n\n").append(m.text).append("\n\n")
+                        ChatMessage.ASSISTANT -> {
+                            append("**助手**\n\n").append(m.text).append("\n\n")
+                            if (m.citations.isNotEmpty()) {
+                                append("> 引用：").append(m.citations.joinToString("；")).append("\n\n")
+                            }
+                        }
+                        ChatMessage.TOOL -> append("> 工具 ")
+                            .append(m.toolName.orEmpty())
+                            .append("：")
+                            .append(m.toolArgs.orEmpty())
+                            .append(" → ")
+                            .append((m.toolResult ?: "").replace('\n', ' '))
+                            .append("\n\n")
+                    }
+                }
+            }
+        }
+    }
+
+    /** Re-runs the last user turn, dropping only the trailing assistant reply. */
+    fun regenerateLast(): String? {
+        if (job != null || stopJob != null) return "文本回复仍在生成，请稍候"
+        if (!_conversationLoaded.value) return "正在加载会话…"
+        val messages = _messages.value
+        val last = messages.lastOrNull()
+        if (last == null || last.role != ChatMessage.ASSISTANT) return "没有可重新生成的助手回复"
+        val userIndex = messages.indices.lastOrNull { messages[it].role == ChatMessage.USER }
+            ?: return "找不到对应的用户消息"
+        val model = currentModelOrNull()
+            ?: return "请先到「模型」页导入并选择一个 GGUF 模型"
+        val snapshot = messages
+        val userMessage = messages[userIndex]
+        val trimmed = messages.subList(0, messages.lastIndex).toList()
+        _messages.value = trimmed
+        persistMessages(trimmed)
+        val ready = SendPreparation.Ready(
+            text = userMessage.text,
+            messageText = userMessage.text,
+            model = model,
+        )
+        startPreparedTurn(ready, userMessage, snapshot, userMessage.text)
+        emit(ChatEvent.MessagesChanged(conversationEpoch, trimmed.size))
+        return null
+    }
+
+    /** Replaces a user message and drops everything after it, then resends. */
+    fun editAndResend(index: Int, newText: String): String? {
+        if (job != null || stopJob != null) return "文本回复仍在生成，请稍候"
+        if (!_conversationLoaded.value) return "正在加载会话…"
+        val messages = _messages.value
+        val target = messages.getOrNull(index) ?: return "找不到这条消息"
+        if (target.role != ChatMessage.USER) return "只能编辑用户消息"
+        val text = newText.trim()
+        if (text.isEmpty()) return "消息内容不能为空"
+        val model = currentModelOrNull()
+            ?: return "请先到「模型」页导入并选择一个 GGUF 模型"
+        val snapshot = messages
+        val newUser = ChatMessage(ChatMessage.USER, text)
+        val truncated = messages.subList(0, index) + newUser
+        _messages.value = truncated
+        persistMessages(truncated)
+        val ready = SendPreparation.Ready(text = text, messageText = text, model = model)
+        startPreparedTurn(ready, newUser, snapshot, text)
+        emit(ChatEvent.MessagesChanged(conversationEpoch, truncated.size))
+        return null
     }
 
     private suspend fun runTurn(
@@ -479,32 +765,52 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         contextSize: Int,
         effectiveThreads: Int,
         preference: BackendPreference,
-        imageAttachment: ChatAttachment?,
+        imageAttachments: List<ChatAttachment>,
     ) {
         val self = currentCoroutineContext()[Job]
         var cancellation: CancellationException? = null
-        val needVision = imageAttachment != null
-        var addedAssistant = false
+        val needVision = imageAttachments.isNotEmpty()
         val failedBackends = mutableSetOf<RuntimeBackend>()
-        var attempts = 0
         try {
             currentCoroutineContext().ensureActive()
-            val rgb = turn.imageFile?.let { file ->
-                withContext(Dispatchers.IO) { ImageRgbLoader.load(file) }
+            val rgbImages = withContext(Dispatchers.IO) {
+                imageAttachments.map { attachment -> ImageRgbLoader.load(File(attachment.localPath)) }
             }
             currentCoroutineContext().ensureActive()
-            val genConfig = GenerationConfig.from(app.settings)
+            val imageInputs = rgbImages.map { ImageInput(it.rgb, it.width, it.height) }
+
+            val activePreset = currentPreset()
+            val baseConfig = GenerationConfig.from(app.settings)
+            val enabledTools = enabledTools(activePreset)
+            val mergedSystemPrompt = AssistantPresets.mergeSystemPrompt(
+                activePreset.systemPrompt,
+                baseConfig.systemPrompt,
+            )
+            val toolInstructions = if (enabledTools.isNotEmpty()) {
+                ToolProtocol.instructions(enabledTools)
+            } else {
+                ""
+            }
+            val systemPrompt = listOf(mergedSystemPrompt, toolInstructions)
+                .filter { it.isNotBlank() }
+                .joinToString("\n\n")
+            val genConfig = baseConfig.copy(
+                maxTokens = activePreset.maxTokens ?: baseConfig.maxTokens,
+                temperature = activePreset.temperature ?: baseConfig.temperature,
+                systemPrompt = systemPrompt,
+            )
             val stopStrings = genConfig.stopStrings
+            val query = turn.inputText.trim()
+                .takeIf { it.isNotEmpty() && it != "请阅读以下附件内容并回答。" }
+
             var searchContext: String? = null
             var searchNotice: String? = null
-            val searchQuery = turn.inputText.trim()
-                .takeIf { it.isNotEmpty() && it != "请阅读以下附件内容并回答。" }
-            if (app.settings.webSearchEnabled && !needVision && searchQuery != null) {
+            if (app.settings.webSearchEnabled && !needVision && query != null) {
                 emit(ChatEvent.Status(turn.epoch, "正在联网搜索…"))
                 val searchResult = withContext(Dispatchers.IO) {
                     runCatching {
                         WebSearchClient.search(
-                            query = searchQuery,
+                            query = query,
                             maxResults = 5,
                             fetchPages = true,
                             pageBudgetChars = if (contextSize >= 4096) 900 else 500,
@@ -524,204 +830,352 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     searchNotice = "联网搜索失败"
                 }
             }
-            while (true) {
-                attempts += 1
-                currentCoroutineContext().ensureActive()
-                var existing = session
-                if (existing != null && needVision && !visionProjectorLoaded) {
-                    session = null
-                    visionProjectorLoaded = false
-                    app.sessionManager.enqueueClose(app.ioScope, existing)
-                    existing = null
-                }
-                val active = if (existing != null) {
-                    existing
-                } else {
-                    emit(ChatEvent.Status(turn.epoch, "正在加载模型…  ${model.displayName}"))
-                    val cachePath = withContext(Dispatchers.IO) {
-                        app.promptCachePath(model, currentConversationId)
-                    }
-                    val loaded = app.sessionManager.withLifecycle {
-                        app.sessionManager.awaitClosed()
-                        currentCoroutineContext().ensureActive()
-                        app.runtime.load(
-                            model,
-                            LoadConfig(
-                                contextSize = contextSize,
-                                threads = effectiveThreads,
-                                batchSize = 1024,
-                                maxParallel = preset.maxParallel,
-                                backendPreference = preference,
-                                mmProjPath = if (needVision) model.mmProjPath else null,
-                                promptCachePath = cachePath,
-                                excludeBackends = failedBackends.toSet(),
-                            ),
-                        )
-                    }
-                    if (!currentCoroutineContext().isActive || conversationEpoch != turn.epoch) {
-                        app.sessionManager.enqueueClose(app.ioScope, loaded)
-                        throw CancellationException("模型加载已取消")
-                    }
-                    session = loaded
-                    visionProjectorLoaded = needVision
-                    loaded
-                }
 
+            // Knowledge base auto retrieval: blocks are kept in a mutable list so
+            // the prompt builder can drop trailing blocks when the budget is tight.
+            val knowledgeBlocks = mutableListOf<Pair<String, String>>()
+            var knowledgeDropped = 0
+            var knowledgeNotice: String? = null
+            val knowledgeBaseId = currentKnowledgeBaseId
+            if (
+                knowledgeBaseId != null &&
+                ToolRegistry.KNOWLEDGE_SEARCH in enabledTools &&
+                query != null
+            ) {
+                val hits = withContext(Dispatchers.IO) {
+                    runCatching {
+                        app.knowledgeStore.searchMany(listOf(knowledgeBaseId), query, topK = 4)
+                    }.getOrNull()
+                }
+                currentCoroutineContext().ensureActive()
+                if (hits.isNullOrEmpty()) {
+                    knowledgeNotice = "知识库未检索到相关片段"
+                } else {
+                    val budgetChars = when {
+                        contextSize >= 8192 -> 3200
+                        contextSize >= 4096 -> 2200
+                        else -> 1200
+                    }
+                    var usedChars = 0
+                    hits.take(MAX_KNOWLEDGE_CHUNKS).forEach { hit ->
+                        val text = hit.text.replace(Regex("\\s+"), " ").trim()
+                        val citation = "《${hit.documentName}》· 第 ${hit.chunkIndex + 1} 块"
+                        val block = "【知识库 ${knowledgeBlocks.size + 1}】$citation\n$text"
+                        if (usedChars + block.length <= budgetChars || knowledgeBlocks.isEmpty()) {
+                            knowledgeBlocks.add(block to citation)
+                            usedChars += block.length + 2
+                        } else {
+                            knowledgeDropped += 1
+                        }
+                    }
+                    knowledgeNotice = if (knowledgeBlocks.isEmpty()) {
+                        "上下文预算不足，未能注入知识库引用"
+                    } else if (knowledgeDropped > 0) {
+                        "知识库引用超出上下文预算，已保留 ${knowledgeBlocks.size} 条（$knowledgeDropped 条未注入）"
+                    } else {
+                        "知识库引用 ${knowledgeBlocks.size} 条"
+                    }
+                }
+            }
+
+            var toolContext = StringBuilder()
+            var toolRoundsUsed = 0
+            var toolNotice: String? = null
+            var correctionUsed = false
+            var maxRoundsNotified = false
+            var bubbleActive = false
+            var finalizeNow = false
+
+            turn.forcedTool?.takeIf { it.isNotBlank() }?.let { forced ->
+                val call = forcedToolCall(forced, turn.inputText)
+                if (call != null) {
+                    toolRoundsUsed += 1
+                    val card = executeToolCall(turn, call, enabledTools, query)
+                    toolContext.append(toolContextBlock(card))
+                }
+            }
+
+            toolLoop@ while (!finalizeNow) {
                 currentCoroutineContext().ensureActive()
                 if (conversationEpoch != turn.epoch) throw CancellationException("会话已清空")
-                turn.backendName = active.info.backend.displayName
-                emit(
-                    ChatEvent.Status(
-                        turn.epoch,
-                        "生成中…  ${model.displayName} · ${turn.backendName}",
-                    ),
-                )
-
-                val promptBudget = ChatBudget.promptBudget(
+                var attempts = 0
+                var droppedCount = 0
+                val promptBudget = ChatBudget.promptBudgetForImages(
                     contextSize,
                     genConfig.maxTokens,
-                    needVision,
+                    imageInputs.size,
                 )
-                var droppedCount = 0
-                val prompt = withContext(Dispatchers.IO) {
-                    fun makePrompt(history: List<ChatMessage>): String = active.formatPrompt(
-                        buildPromptMessages(
-                            genConfig.systemPrompt,
-                            imageAttachment,
-                            history,
-                            searchContext,
-                        ),
-                    )
-                    var history = _messages.value
-                    var promptText = makePrompt(history)
-                    if (active.countTokens(promptText) > promptBudget) {
-                        val trimmed = ChatBudget.trimHistory(history, promptBudget) { candidate ->
-                            active.countTokens(makePrompt(candidate))
-                        }
-                        history = trimmed.history
-                        droppedCount = trimmed.dropped
-                        promptText = makePrompt(history)
+                while (true) {
+                    attempts += 1
+                    currentCoroutineContext().ensureActive()
+                    var existing = session
+                    if (existing != null && needVision && !visionProjectorLoaded) {
+                        session = null
+                        visionProjectorLoaded = false
+                        app.sessionManager.enqueueClose(app.ioScope, existing)
+                        existing = null
                     }
-                    promptText
-                }
-                turn.contextNotice = buildList {
-                    if (droppedCount > 0) add("已折叠 $droppedCount 条较早消息")
-                    searchNotice?.let(::add)
-                }.joinToString(" · ").ifBlank { null }
-                emit(
-                    ChatEvent.Status(
-                        turn.epoch,
-                        buildString {
-                            append("生成中…  ")
-                            append(model.displayName)
-                            append(" · ")
-                            append(turn.backendName)
-                            turn.contextNotice?.let {
-                                append(" · ")
-                                append(it)
-                            }
-                        },
-                    ),
-                )
-                currentCoroutineContext().ensureActive()
-                if (conversationEpoch != turn.epoch) throw CancellationException("会话已清空")
+                    val active = if (existing != null) {
+                        existing
+                    } else {
+                        emit(ChatEvent.Status(turn.epoch, "正在加载模型…  ${model.displayName}"))
+                        val cachePath = withContext(Dispatchers.IO) {
+                            app.promptCachePath(model, currentConversationId)
+                        }
+                        val loaded = app.sessionManager.withLifecycle {
+                            app.sessionManager.awaitClosed()
+                            currentCoroutineContext().ensureActive()
+                            app.runtime.load(
+                                model,
+                                LoadConfig(
+                                    contextSize = contextSize,
+                                    threads = effectiveThreads,
+                                    batchSize = 1024,
+                                    maxParallel = preset.maxParallel,
+                                    backendPreference = preference,
+                                    mmProjPath = if (needVision) model.mmProjPath else null,
+                                    promptCachePath = cachePath,
+                                    excludeBackends = failedBackends.toSet(),
+                                ),
+                            )
+                        }
+                        if (!currentCoroutineContext().isActive || conversationEpoch != turn.epoch) {
+                            app.sessionManager.enqueueClose(app.ioScope, loaded)
+                            throw CancellationException("模型加载已取消")
+                        }
+                        session = loaded
+                        visionProjectorLoaded = needVision
+                        loaded
+                    }
 
-                if (!addedAssistant) {
-                    addedAssistant = true
-                    emit(ChatEvent.AssistantStarted(turn.epoch))
-                }
-                turn.outcome = null
-                turn.errorMessage = null
-                turn.stats = null
-                turn.output.setLength(0)
-                active.generate(
-                    genConfig.toRequest(
-                        prompt = prompt,
-                        imageRgb = rgb?.rgb,
-                        imageWidth = rgb?.width ?: 0,
-                        imageHeight = rgb?.height ?: 0,
-                    ),
-                ).collect { event ->
+                    currentCoroutineContext().ensureActive()
                     if (conversationEpoch != turn.epoch) throw CancellationException("会话已清空")
-                    when (event) {
-                        is GenerationEvent.Token -> {
-                            if (turn.outcome == TurnOutcome.FINISHED) return@collect
-                            turn.output.append(event.text)
-                            if (stopStrings.isNotEmpty()) {
-                                val current = turn.output.toString()
-                                val hit = ChatBudget.findStopIndex(current, stopStrings)
-                                if (hit != null) {
-                                    turn.output.setLength(hit)
-                                    turn.outcome = TurnOutcome.FINISHED
-                                    emit(
-                                        ChatEvent.AssistantText(
-                                            turn.epoch,
-                                            turn.output.toString(),
-                                        ),
-                                    )
-                                    active.cancel()
-                                    return@collect
-                                }
-                            }
-                            if (event.text.isNotEmpty()) {
-                                val now = System.nanoTime()
-                                if (now - turn.lastRenderNs >= UI_TOKEN_RENDER_INTERVAL_NS) {
-                                    turn.lastRenderNs = now
-                                    emit(
-                                        ChatEvent.AssistantText(
-                                            turn.epoch,
-                                            turn.output.toString(),
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                        is GenerationEvent.Finished -> {
-                            if (turn.outcome == null) {
-                                turn.outcome = TurnOutcome.FINISHED
-                                turn.stats = event.stats
-                            }
-                        }
-                        is GenerationEvent.Cancelled -> {
-                            if (turn.outcome == null) {
-                                turn.outcome = TurnOutcome.CANCELLED
-                                turn.stats = event.stats
-                            }
-                        }
-                        is GenerationEvent.Error -> {
-                            if (turn.outcome != TurnOutcome.FINISHED) {
-                                turn.outcome = TurnOutcome.ERROR
-                                turn.errorMessage = event.message
-                            }
-                        }
-                    }
-                }
-                if (turn.outcome == null) {
-                    turn.outcome = TurnOutcome.ERROR
-                    turn.errorMessage = "生成意外结束：未收到终止事件"
-                }
-                val failedBackend = active.info.backend
-                if (
-                    preference == BackendPreference.AUTO &&
-                    failedBackend != RuntimeBackend.CPU &&
-                    turn.outcome == TurnOutcome.ERROR &&
-                    turn.output.isEmpty() &&
-                    attempts < 3 &&
-                    failedBackends.add(failedBackend)
-                ) {
+                    turn.backendName = active.info.backend.displayName
                     emit(
                         ChatEvent.Status(
                             turn.epoch,
-                            "后端 ${failedBackend.displayName} 运行失败，正在降级重试…",
+                            "生成中…  ${model.displayName} · ${turn.backendName}",
                         ),
                     )
-                    session = null
-                    visionProjectorLoaded = false
-                    app.sessionManager.enqueueClose(app.ioScope, active)
-                    continue
+
+                    droppedCount = 0
+                    val prompt = withContext(Dispatchers.IO) {
+                        fun extraKnowledge(): String =
+                            knowledgeBlocks.joinToString("\n\n") { it.first }
+
+                        fun makePrompt(history: List<ChatMessage>): String = active.formatPrompt(
+                            buildPromptMessages(
+                                systemPrompt = genConfig.systemPrompt,
+                                imageAttachments = imageAttachments,
+                                history = history,
+                                searchContext = searchContext,
+                                knowledgeContext = extraKnowledge().ifBlank { null },
+                                toolContext = toolContext.toString().ifBlank { null },
+                            ),
+                        )
+
+                        var history = _messages.value
+                        var promptText = makePrompt(history)
+                        if (active.countTokens(promptText) > promptBudget) {
+                            val trimmed = ChatBudget.trimHistory(history, promptBudget) { candidate ->
+                                active.countTokens(makePrompt(candidate))
+                            }
+                            history = trimmed.history
+                            droppedCount = trimmed.dropped
+                            promptText = makePrompt(history)
+                        }
+                        // Still too large: drop trailing knowledge blocks one by one
+                        // instead of silently cutting citations in the middle.
+                        while (
+                            active.countTokens(promptText) > promptBudget &&
+                            knowledgeBlocks.size > 1
+                        ) {
+                            knowledgeBlocks.removeAt(knowledgeBlocks.lastIndex)
+                            knowledgeDropped += 1
+                            promptText = makePrompt(history)
+                        }
+                        if (active.countTokens(promptText) > promptBudget && knowledgeBlocks.isNotEmpty()) {
+                            knowledgeBlocks.clear()
+                            knowledgeDropped += 1
+                            promptText = makePrompt(history)
+                        }
+                        if (active.countTokens(promptText) > promptBudget && toolContext.length > 600) {
+                            toolContext = StringBuilder(
+                                toolContext.toString().take(600) + "\n…（工具结果过长，已截断）",
+                            )
+                            promptText = makePrompt(history)
+                        }
+                        promptText
+                    }
+                    knowledgeNotice = if (knowledgeBaseId == null || ToolRegistry.KNOWLEDGE_SEARCH !in enabledTools) {
+                        knowledgeNotice
+                    } else if (knowledgeBlocks.isEmpty()) {
+                        if (knowledgeDropped > 0) {
+                            "上下文预算不足，未能注入知识库引用"
+                        } else {
+                            knowledgeNotice
+                        }
+                    } else if (knowledgeDropped > 0) {
+                        "知识库引用超出上下文预算，已保留 ${knowledgeBlocks.size} 条（$knowledgeDropped 条未注入）"
+                    } else {
+                        "知识库引用 ${knowledgeBlocks.size} 条"
+                    }
+                    toolNotice = if (toolRoundsUsed > 0) "工具调用 $toolRoundsUsed 次" else null
+                    turn.contextNotice = buildList {
+                        if (droppedCount > 0) add("已折叠 $droppedCount 条较早消息")
+                        searchNotice?.let(::add)
+                        knowledgeNotice?.let(::add)
+                        toolNotice?.let(::add)
+                    }.joinToString(" · ").ifBlank { null }
+                    emit(
+                        ChatEvent.Status(
+                            turn.epoch,
+                            buildString {
+                                append("生成中…  ")
+                                append(model.displayName)
+                                append(" · ")
+                                append(turn.backendName)
+                                turn.contextNotice?.let {
+                                    append(" · ")
+                                    append(it)
+                                }
+                            },
+                        ),
+                    )
+                    currentCoroutineContext().ensureActive()
+                    if (conversationEpoch != turn.epoch) throw CancellationException("会话已清空")
+
+                    if (!bubbleActive) {
+                        bubbleActive = true
+                        emit(ChatEvent.AssistantStarted(turn.epoch))
+                    }
+                    turn.outcome = null
+                    turn.errorMessage = null
+                    turn.stats = null
+                    turn.output.setLength(0)
+                    active.generate(
+                        genConfig.toRequest(
+                            prompt = prompt,
+                            images = imageInputs,
+                        ),
+                    ).collect { event ->
+                        if (conversationEpoch != turn.epoch) throw CancellationException("会话已清空")
+                        when (event) {
+                            is GenerationEvent.Token -> {
+                                if (turn.outcome == TurnOutcome.FINISHED) return@collect
+                                turn.output.append(event.text)
+                                if (stopStrings.isNotEmpty()) {
+                                    val current = turn.output.toString()
+                                    val hit = ChatBudget.findStopIndex(current, stopStrings)
+                                    if (hit != null) {
+                                        turn.output.setLength(hit)
+                                        turn.outcome = TurnOutcome.FINISHED
+                                        emit(
+                                            ChatEvent.AssistantText(
+                                                turn.epoch,
+                                                turn.output.toString(),
+                                            ),
+                                        )
+                                        active.cancel()
+                                        return@collect
+                                    }
+                                }
+                                if (event.text.isNotEmpty()) {
+                                    val now = System.nanoTime()
+                                    if (now - turn.lastRenderNs >= UI_TOKEN_RENDER_INTERVAL_NS) {
+                                        turn.lastRenderNs = now
+                                        emit(
+                                            ChatEvent.AssistantText(
+                                                turn.epoch,
+                                                turn.output.toString(),
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            is GenerationEvent.Finished -> {
+                                if (turn.outcome == null) {
+                                    turn.outcome = TurnOutcome.FINISHED
+                                    turn.stats = event.stats
+                                }
+                            }
+                            is GenerationEvent.Cancelled -> {
+                                if (turn.outcome == null) {
+                                    turn.outcome = TurnOutcome.CANCELLED
+                                    turn.stats = event.stats
+                                }
+                            }
+                            is GenerationEvent.Error -> {
+                                if (turn.outcome != TurnOutcome.FINISHED) {
+                                    turn.outcome = TurnOutcome.ERROR
+                                    turn.errorMessage = event.message
+                                }
+                            }
+                        }
+                    }
+                    if (turn.outcome == null) {
+                        turn.outcome = TurnOutcome.ERROR
+                        turn.errorMessage = "生成意外结束：未收到终止事件"
+                    }
+                    val failedBackend = active.info.backend
+                    if (
+                        preference == BackendPreference.AUTO &&
+                        failedBackend != RuntimeBackend.CPU &&
+                        turn.outcome == TurnOutcome.ERROR &&
+                        turn.output.isEmpty() &&
+                        attempts < 3 &&
+                        failedBackends.add(failedBackend)
+                    ) {
+                        emit(
+                            ChatEvent.Status(
+                                turn.epoch,
+                                "后端 ${failedBackend.displayName} 运行失败，正在降级重试…",
+                            ),
+                        )
+                        session = null
+                        visionProjectorLoaded = false
+                        app.sessionManager.enqueueClose(app.ioScope, active)
+                        continue
+                    }
+                    break
                 }
-                break
+
+                if (turn.outcome == TurnOutcome.FINISHED && !turn.stopRequested) {
+                    val parsed = ToolProtocol.parseToolCall(turn.output.toString())
+                    if (parsed is ToolParse.Call) {
+                        if (toolRoundsUsed >= MAX_TOOL_ROUNDS) {
+                            if (!maxRoundsNotified) {
+                                maxRoundsNotified = true
+                                resetAssistantBubble(turn)
+                                bubbleActive = false
+                                toolContext.append("\n【系统提示】本次对话的工具调用已达上限（$MAX_TOOL_ROUNDS 次），请直接回答用户，不要再输出工具调用 JSON。\n")
+                                continue@toolLoop
+                            }
+                        } else {
+                            toolRoundsUsed += 1
+                            resetAssistantBubble(turn)
+                            bubbleActive = false
+                            val card = executeToolCall(turn, parsed.call, enabledTools, query)
+                            toolContext.append(toolContextBlock(card))
+                            continue@toolLoop
+                        }
+                    } else if (
+                        parsed is ToolParse.Invalid &&
+                        !correctionUsed &&
+                        toolRoundsUsed < MAX_TOOL_ROUNDS
+                    ) {
+                        correctionUsed = true
+                        resetAssistantBubble(turn)
+                        bubbleActive = false
+                        toolContext.append(
+                            "\n【系统提示】上一次输出不是合法的工具调用 JSON。若需调用工具，请严格按协议只输出一个 JSON 对象；否则直接回答。\n",
+                        )
+                        continue@toolLoop
+                    }
+                }
+                finalizeNow = true
             }
+            for ((_, citation) in knowledgeBlocks) addCitation(turn, citation)
         } catch (cancelled: CancellationException) {
             if (turn.outcome == null) turn.outcome = TurnOutcome.CANCELLED
             cancellation = cancelled
@@ -746,8 +1200,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     finalizeTurn(turn, outcome, announce = !turn.stopRequested)
                 }
             } finally {
-                turn.imageFile?.delete()
-                turn.imageFile = null
+                turn.imageFiles.forEach { file -> file.delete() }
+                turn.imageFiles.clear()
                 if (job === self) job = null
             }
         }
@@ -760,6 +1214,178 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ) {
             emit(ChatEvent.VoiceAutoSpeak(turn.epoch, turn.output.toString()))
         }
+    }
+
+    private fun resetAssistantBubble(turn: ActiveTurn) {
+        turn.output.setLength(0)
+        turn.stats = null
+        turn.outcome = null
+        turn.errorMessage = null
+        emit(ChatEvent.AssistantReset(turn.epoch))
+    }
+
+    private fun enabledTools(preset: AssistantPreset): List<String> {
+        val defaults = preset.defaultTools.ifEmpty { ToolRegistry.ALL }
+        val result = mutableListOf<String>()
+        if (ToolRegistry.CALCULATOR in defaults && app.settings.calculatorToolEnabled) {
+            result += ToolRegistry.CALCULATOR
+        }
+        if (ToolRegistry.DATETIME in defaults && app.settings.dateTimeToolEnabled) {
+            result += ToolRegistry.DATETIME
+        }
+        if (ToolRegistry.WEB_SEARCH in defaults && app.settings.webSearchEnabled) {
+            result += ToolRegistry.WEB_SEARCH
+        }
+        if (ToolRegistry.KNOWLEDGE_SEARCH in defaults && app.settings.knowledgeToolEnabled) {
+            result += ToolRegistry.KNOWLEDGE_SEARCH
+        }
+        return result
+    }
+
+    private fun forcedToolCall(tool: String, inputText: String): ToolCall? {
+        val text = inputText.trim()
+        return when (tool) {
+            ToolRegistry.CALCULATOR -> ToolCall(
+                tool,
+                mapOf(
+                    "expression" to text
+                        .removePrefix("计算：")
+                        .removePrefix("计算:")
+                        .trim(),
+                ),
+            )
+            ToolRegistry.DATETIME -> ToolCall(tool, emptyMap())
+            ToolRegistry.WEB_SEARCH -> ToolCall(tool, mapOf("query" to text))
+            ToolRegistry.KNOWLEDGE_SEARCH -> ToolCall(tool, mapOf("query" to text))
+            else -> null
+        }
+    }
+
+    private fun toolContextBlock(card: ChatMessage): String = buildString {
+        append("\n【工具 ").append(card.toolName.orEmpty()).append(" 调用】\n")
+        if (!card.toolArgs.isNullOrBlank()) append("参数：").append(card.toolArgs).append('\n')
+        if (card.toolError) {
+            append("错误：").append(card.toolResult.orEmpty()).append('\n')
+        } else {
+            append("结果：\n").append(card.toolResult.orEmpty()).append('\n')
+        }
+    }
+
+    private fun addCitation(turn: ActiveTurn, citation: String) {
+        if (citation.isNotBlank() && citation !in turn.citations) turn.citations.add(citation)
+    }
+
+    private suspend fun executeToolCall(
+        turn: ActiveTurn,
+        call: ToolCall,
+        enabledTools: List<String>,
+        fallbackQuery: String?,
+    ): ChatMessage {
+        val tool = call.name
+        val enabled = tool in ToolRegistry.ALL && tool in enabledTools
+        var ok = true
+        var resultText = ""
+        if (!enabled) {
+            ok = false
+            resultText = "工具未启用：${ToolRegistry.displayName(tool)}"
+        } else {
+            val outcome: ToolOutcome = try {
+                when (tool) {
+                    ToolRegistry.CALCULATOR -> {
+                        val expression = (call.arguments["expression"]
+                            ?: call.arguments["expr"]
+                            ?: call.arguments.values.firstOrNull()).orEmpty()
+                        CalculatorTool.calculate(expression)
+                    }
+                    ToolRegistry.DATETIME -> ToolOutcome.Ok(DateTimeTool.describe())
+                    ToolRegistry.WEB_SEARCH -> {
+                        val q = call.arguments["query"] ?: fallbackQuery.orEmpty()
+                        if (!app.settings.webSearchEnabled) {
+                            ToolOutcome.Fail("联网搜索未开启")
+                        } else {
+                            searchForTool(q)
+                        }
+                    }
+                    ToolRegistry.KNOWLEDGE_SEARCH -> {
+                        val q = call.arguments["query"] ?: fallbackQuery.orEmpty()
+                        knowledgeForTool(q, turn)
+                    }
+                    else -> ToolOutcome.Fail("未知工具")
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                ToolOutcome.Fail(t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName)
+            }
+            when (outcome) {
+                is ToolOutcome.Ok -> resultText = outcome.text
+                is ToolOutcome.Fail -> {
+                    ok = false
+                    resultText = outcome.message
+                }
+            }
+        }
+        val card = ChatMessage(
+            role = ChatMessage.TOOL,
+            text = "",
+            toolName = ToolRegistry.displayName(tool),
+            toolArgs = ToolRegistry.argumentSummary(tool, call.arguments).ifBlank { null },
+            toolResult = resultText.take(MAX_TOOL_RESULT_CHARS),
+            toolError = !ok,
+        )
+        _messages.value = _messages.value + card
+        persist(turn)
+        emit(ChatEvent.ToolCard(turn.epoch, card))
+        emit(
+            ChatEvent.Status(
+                turn.epoch,
+                if (ok) "工具 ${ToolRegistry.displayName(tool)} 已完成" else "工具 ${ToolRegistry.displayName(tool)} 失败",
+            ),
+        )
+        return card
+    }
+
+    private suspend fun searchForTool(queryText: String): ToolOutcome {
+        val q = queryText.trim()
+        if (q.isEmpty()) return ToolOutcome.Fail("搜索内容为空")
+        val result = withTimeoutOrNull(TOOL_SEARCH_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    WebSearchClient.search(
+                        query = q,
+                        maxResults = 4,
+                        fetchPages = true,
+                        pageBudgetChars = 600,
+                    )
+                }.getOrNull()
+            }
+        } ?: return ToolOutcome.Fail("搜索超时")
+        if (result.results.isEmpty()) {
+            return ToolOutcome.Fail(result.error?.takeIf { it.isNotBlank() } ?: "没有搜索结果")
+        }
+        return ToolOutcome.Ok(formatSearchContext(result.results, 1800))
+    }
+
+    private suspend fun knowledgeForTool(queryText: String, turn: ActiveTurn): ToolOutcome {
+        val q = queryText.trim()
+        if (q.isEmpty()) return ToolOutcome.Fail("检索内容为空")
+        val baseId = currentKnowledgeBaseId ?: return ToolOutcome.Fail("当前会话未选择知识库")
+        val hits = withTimeoutOrNull(TOOL_KNOWLEDGE_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    app.knowledgeStore.searchMany(listOf(baseId), q, topK = MAX_KNOWLEDGE_CHUNKS)
+                }.getOrNull()
+            }
+        } ?: return ToolOutcome.Fail("知识库检索超时")
+        if (hits.isEmpty()) return ToolOutcome.Fail("知识库中没有找到相关内容")
+        val text = buildString {
+            hits.forEachIndexed { index, hit: RetrievalHit ->
+                if (index > 0) append("\n\n")
+                append("【知识库 ${index + 1}】《${hit.documentName}》· 第 ${hit.chunkIndex + 1} 块\n")
+                append(hit.text.replace(Regex("\\s+"), " ").take(700))
+                addCitation(turn, "《${hit.documentName}》· 第 ${hit.chunkIndex + 1} 块")
+            }
+        }
+        return ToolOutcome.Ok(text)
     }
 
     fun stopGeneration() {
@@ -934,10 +1560,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val reply = turn.output.toString()
         var restoreInput: String? = null
         if (reply.isNotEmpty()) {
-            _messages.value = _messages.value + ChatMessage(ChatMessage.ASSISTANT, reply)
+            _messages.value = _messages.value + ChatMessage(
+                ChatMessage.ASSISTANT,
+                reply,
+                citations = turn.citations.toList(),
+            )
             persist(turn)
         } else if (outcome == TurnOutcome.FINISHED) {
             persist(turn)
+        } else if (turn.previousMessages != null) {
+            // Regenerate / edit-resend failed or was cancelled: restore the
+            // previous transcript snapshot and hand the draft back to the input.
+            _messages.value = turn.previousMessages
+            restoreInput = turn.previousInput ?: turn.inputText
+            persist(turn)
+            emit(ChatEvent.MessagesChanged(turn.epoch, _messages.value.size))
         } else {
             val remaining = _messages.value.toMutableList()
             val userIndex = remaining.indexOfLast { it === turn.userMessage }
@@ -954,11 +1591,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 outcome = outcome,
                 statusText = if (announce) statusFor(turn) else null,
                 restoreInput = restoreInput,
+                citations = turn.citations.toList(),
             ),
         )
     }
 
     private fun persist(turn: ActiveTurn) {
+        persistMessages(_messages.value.toList(), turn.epoch)
+    }
+
+    private fun persistMessages(messages: List<ChatMessage>, epoch: Long = conversationEpoch) {
         try {
             val store = app.conversationStore
             var id = currentConversationId
@@ -968,10 +1610,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 currentConversationId = id
                 app.conversationScope.launch { store.select(id) }
             }
-            val conversation = Conversation(id = id, title = "", messages = _messages.value.toList())
+            val conversationId = id
+            val pinned = currentPinned
+            val presetId = currentPresetId
+            val knowledgeBaseId = currentKnowledgeBaseId
             app.conversationScope.launch {
                 try {
-                    store.save(conversation)
+                    val existing = store.find(conversationId)
+                    store.save(
+                        Conversation(
+                            id = conversationId,
+                            title = existing?.title ?: "",
+                            messages = messages,
+                            pinned = pinned,
+                            presetId = presetId,
+                            knowledgeBaseId = knowledgeBaseId,
+                        ),
+                    )
                 } catch (t: Throwable) {
                     Log.e(TAG, "保存会话失败", t)
                 }
@@ -980,7 +1635,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             Log.e(TAG, "保存会话失败", t)
             emit(
                 ChatEvent.Status(
-                    turn.epoch,
+                    epoch,
                     "会话保存失败：${t.message ?: t.javaClass.simpleName}",
                     StatusTone.ERROR,
                 ),
@@ -1022,32 +1677,69 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun buildPromptMessages(
         systemPrompt: String,
-        imageAttachment: ChatAttachment? = null,
+        imageAttachments: List<ChatAttachment> = emptyList(),
         history: List<ChatMessage> = _messages.value,
         searchContext: String? = null,
+        knowledgeContext: String? = null,
+        toolContext: String? = null,
     ): List<PromptMessage> = buildList {
         if (systemPrompt.isNotBlank()) add(PromptMessage("system", systemPrompt))
         val lastUserIndex = history.indexOfLast { it.role == ChatMessage.USER }
         history.forEachIndexed { index, message ->
+            if (message.role == ChatMessage.TOOL) {
+                val content = buildString {
+                    append("【工具记录】").append(message.toolName.orEmpty())
+                    if (!message.toolArgs.isNullOrBlank()) {
+                        append("(").append(message.toolArgs).append(")")
+                    }
+                    append(" → ")
+                    append(message.toolResult.orEmpty().take(400))
+                }
+                add(PromptMessage("user", content))
+                return@forEachIndexed
+            }
             val role = if (message.role == ChatMessage.USER) "user" else "assistant"
             var content = message.text
-            if (imageAttachment != null && index == lastUserIndex) {
-                val placeholder = "【图片：${imageAttachment.name}】"
-                content = if (content.contains(placeholder)) {
-                    content.replaceFirst(placeholder, MEDIA_MARKER)
-                } else {
-                    "$MEDIA_MARKER\n$content"
+            if (imageAttachments.isNotEmpty() && index == lastUserIndex) {
+                imageAttachments.forEach { attachment ->
+                    val placeholder = "【图片：${attachment.name}】"
+                    if (content.contains(placeholder)) {
+                        content = content.replaceFirst(placeholder, MEDIA_MARKER)
+                    } else if (!content.contains(MEDIA_MARKER)) {
+                        content = "$MEDIA_MARKER\n$content"
+                    }
                 }
             }
-            if (searchContext != null && index == lastUserIndex) {
-                content = buildString {
-                    append(content)
-                    append("\n\n【联网搜索结果】\n")
-                    append(searchContext)
-                    append(
-                        "\n\n请结合以上搜索结果回答，并在相关结论后用 [编号] 标注来源。" +
-                            "如果结果与问题无关或不充分，请明确说明，再按已有知识回答。",
-                    )
+            if (index == lastUserIndex) {
+                if (!knowledgeContext.isNullOrBlank()) {
+                    content = buildString {
+                        append(content)
+                        append("\n\n【知识库片段】\n")
+                        append(knowledgeContext)
+                        append(
+                            "\n\n请优先依据以上知识库片段回答，并在相关结论后用 【知识库 N】 标注来源。" +
+                                "如果片段与问题无关或不足，请明确说明，再按已有知识回答。",
+                        )
+                    }
+                }
+                if (!searchContext.isNullOrBlank()) {
+                    content = buildString {
+                        append(content)
+                        append("\n\n【联网搜索结果】\n")
+                        append(searchContext)
+                        append(
+                            "\n\n请结合以上搜索结果回答，并在相关结论后用 [编号] 标注来源。" +
+                                "如果结果与问题无关或不充分，请明确说明，再按已有知识回答。",
+                        )
+                    }
+                }
+                if (!toolContext.isNullOrBlank()) {
+                    content = buildString {
+                        append(content)
+                        append("\n\n【工具调用结果】\n")
+                        append(toolContext)
+                        append("\n\n请依据以上工具结果回答；工具出错时请说明原因，不要编造结果。")
+                    }
                 }
             }
             add(PromptMessage(role, content))
@@ -1086,5 +1778,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private const val MEDIA_MARKER = "<__media__>"
         private const val UI_TOKEN_RENDER_INTERVAL_NS = 80_000_000L
         private const val SESSION_KEEP_ALIVE_MS = 20_000L
+        private const val MAX_KNOWLEDGE_CHUNKS = 4
+        private const val MAX_TOOL_ROUNDS = 3
+        private const val MAX_TOOL_RESULT_CHARS = 1600
+        private const val TOOL_SEARCH_TIMEOUT_MS = 15_000L
+        private const val TOOL_KNOWLEDGE_TIMEOUT_MS = 8_000L
     }
 }

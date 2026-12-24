@@ -22,7 +22,10 @@ import com.pocketmoe.app.ui.COLOR_PRIMARY_SOFT
 import com.pocketmoe.app.ui.COLOR_SURFACE
 import com.pocketmoe.app.ui.ChatFragment
 import com.pocketmoe.app.ui.DeviceFragment
+import com.pocketmoe.app.ui.BackupFragment
+import com.pocketmoe.app.ui.KnowledgeFragment
 import com.pocketmoe.app.ui.ModelsFragment
+import com.pocketmoe.app.ui.PresetFragment
 import com.pocketmoe.app.ui.SettingsFragment
 import com.pocketmoe.app.ui.TtsFragment
 import com.pocketmoe.app.ui.dp
@@ -38,6 +41,9 @@ class MainActivity : AppCompatActivity() {
         BENCHMARK,
         SETTINGS,
         TTS,
+        KNOWLEDGE,
+        PRESETS,
+        BACKUP,
     }
 
     private data class NavItem(
@@ -74,6 +80,9 @@ class MainActivity : AppCompatActivity() {
                 "chat" -> showDestination(Destination.CHAT, force = true)
                 "tts" -> showDestination(Destination.TTS, force = true)
                 "models" -> showDestination(Destination.MODELS, force = true)
+                "knowledge" -> showDestination(Destination.KNOWLEDGE, force = true)
+                "presets" -> showDestination(Destination.PRESETS, force = true)
+                "backup" -> showDestination(Destination.BACKUP, force = true)
             }
         }
 
@@ -138,6 +147,10 @@ class MainActivity : AppCompatActivity() {
                 when {
                     activeDestination == Destination.TTS ->
                         showDestination(Destination.CHAT, force = true)
+                    activeDestination == Destination.KNOWLEDGE ||
+                        activeDestination == Destination.PRESETS ||
+                        activeDestination == Destination.BACKUP ->
+                        showDestination(Destination.SETTINGS, force = true)
                     activeDestination != null && activeDestination != Destination.CHAT ->
                         showDestination(Destination.CHAT, force = true)
                     else -> {
@@ -197,6 +210,9 @@ class MainActivity : AppCompatActivity() {
             Destination.BENCHMARK -> BenchmarkFragment()
             Destination.SETTINGS -> SettingsFragment()
             Destination.TTS -> TtsFragment()
+            Destination.KNOWLEDGE -> KnowledgeFragment()
+            Destination.PRESETS -> PresetFragment()
+            Destination.BACKUP -> BackupFragment()
         }
         activeDestination = destination
         supportFragmentManager.beginTransaction()
@@ -207,10 +223,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateNavigationSelection(destination: Destination) {
-        val selectedDestination = if (destination == Destination.TTS) {
-            Destination.CHAT
-        } else {
-            destination
+        val selectedDestination = when (destination) {
+            Destination.TTS -> Destination.CHAT
+            Destination.KNOWLEDGE, Destination.PRESETS, Destination.BACKUP -> Destination.SETTINGS
+            else -> destination
         }
         for ((itemDestination, binding) in tabBindings) {
             val selected = itemDestination == selectedDestination
@@ -234,4 +250,3 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_DESTINATION = "destination"
     }
 }
-

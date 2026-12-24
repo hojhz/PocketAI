@@ -13,10 +13,18 @@ data class ChatMessage(
     val role: String,
     val text: String,
     val timestamp: Long = System.currentTimeMillis(),
+    /** Knowledge-base citation lines shown below an assistant reply. */
+    val citations: List<String> = emptyList(),
+    /** Non-null for role == TOOL: one collapsible card describing a tool call. */
+    val toolName: String? = null,
+    val toolArgs: String? = null,
+    val toolResult: String? = null,
+    val toolError: Boolean = false,
 ) {
     companion object {
         const val USER = "user"
         const val ASSISTANT = "assistant"
+        const val TOOL = "tool"
     }
 }
 
@@ -26,6 +34,11 @@ data class Conversation(
     val messages: List<ChatMessage>,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    val pinned: Boolean = false,
+    /** Preset id currently applied to this conversation; null means the general preset. */
+    val presetId: String? = null,
+    /** Knowledge base selected for this conversation; null means none. */
+    val knowledgeBaseId: String? = null,
 )
 
 /**
@@ -53,7 +66,9 @@ class ConversationStore(private val context: Context) {
     }
 
     @Synchronized
-    fun list(): List<Conversation> = readAll().sortedByDescending { it.updatedAt }
+    fun list(): List<Conversation> = readAll().sortedWith(
+        compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt },
+    )
 
     @Synchronized
     fun load(): Conversation {
@@ -177,7 +192,24 @@ class ConversationStore(private val context: Context) {
         val arr = o.optJSONArray("messages") ?: JSONArray()
         val messages = (0 until arr.length()).map { index ->
             val m = arr.getJSONObject(index)
-            ChatMessage(m.optString("role"), m.optString("text"), m.optLong("timestamp"))
+            val citationArray = m.optJSONArray("citations")
+            val citations = if (citationArray == null) {
+                emptyList()
+            } else {
+                (0 until citationArray.length()).mapNotNull { i ->
+                    citationArray.optString(i).takeIf { it.isNotBlank() }
+                }
+            }
+            ChatMessage(
+                role = m.optString("role"),
+                text = m.optString("text"),
+                timestamp = m.optLong("timestamp"),
+                citations = citations,
+                toolName = m.optString("toolName").takeIf { it.isNotBlank() },
+                toolArgs = m.optString("toolArgs").takeIf { it.isNotBlank() },
+                toolResult = m.optString("toolResult").takeIf { it.isNotBlank() },
+                toolError = m.optBoolean("toolError", false),
+            )
         }
         val now = System.currentTimeMillis()
         return Conversation(
@@ -187,6 +219,9 @@ class ConversationStore(private val context: Context) {
             messages = messages,
             createdAt = o.optLong("createdAt").takeIf { it > 0L } ?: now,
             updatedAt = o.optLong("updatedAt").takeIf { it > 0L } ?: now,
+            pinned = o.optBoolean("pinned", false),
+            presetId = o.optString("presetId").takeIf { it.isNotBlank() },
+            knowledgeBaseId = o.optString("knowledgeBaseId").takeIf { it.isNotBlank() },
         )
     }
 
@@ -194,22 +229,32 @@ class ConversationStore(private val context: Context) {
         val array = JSONArray()
         for (c in all) {
             val messages = JSONArray()
-            for (m in c.messages) {
-                messages.put(
-                    JSONObject()
-                        .put("role", m.role)
-                        .put("text", m.text)
-                        .put("timestamp", m.timestamp),
-                )
-            }
-            array.put(
-                JSONObject()
-                    .put("id", c.id)
-                    .put("title", c.title)
-                    .put("createdAt", c.createdAt)
-                    .put("updatedAt", c.updatedAt)
-                    .put("messages", messages),
+        for (m in c.messages) {
+            val citations = JSONArray()
+            m.citations.forEach { citations.put(it) }
+            val fields = JSONObject()
+                .put("role", m.role)
+                .put("text", m.text)
+                .put("timestamp", m.timestamp)
+            if (m.citations.isNotEmpty()) fields.put("citations", citations)
+            m.toolName?.let { fields.put("toolName", it) }
+            m.toolArgs?.let { fields.put("toolArgs", it) }
+            m.toolResult?.let { fields.put("toolResult", it) }
+            if (m.toolError) fields.put("toolError", true)
+            messages.put(
+                fields,
             )
+        }
+        val conversationJson = JSONObject()
+            .put("id", c.id)
+            .put("title", c.title)
+            .put("createdAt", c.createdAt)
+            .put("updatedAt", c.updatedAt)
+            .put("messages", messages)
+        if (c.pinned) conversationJson.put("pinned", true)
+        c.presetId?.let { conversationJson.put("presetId", it) }
+        c.knowledgeBaseId?.let { conversationJson.put("knowledgeBaseId", it) }
+        array.put(conversationJson)
         }
         val bytes = array.toString().toByteArray(Charsets.UTF_8)
         FileOutputStream(writeTempFile).use { output ->
