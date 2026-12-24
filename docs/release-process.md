@@ -40,7 +40,7 @@
 
 ### 2.3 文档
 
-- [ ] 仓库有：`docs/architecture.md`、`benchmark.md`、`privacy.md`、`models.md`、`build.md`、`device-compat.md`、`testing.md`、`npu-snapdragon.md`、`implementation-status.md`、`adr/0001-independent-implementation.md`、`release-process.md`。
+- [ ] 仓库有：`docs/architecture.md`、`privacy.md`、`models.md`、`build.md`、`device-compat.md`、`npu-snapdragon.md`、`implementation-status.md`、`adr/0001-independent-implementation.md`、`release-process.md`。
 - [ ] README 有「已实现 / 实验项」状态表，状态与验收证据一致（见第 7 节）。
 - [ ] README 明确写：35B-A3B MoE 属研究轨道，不是 v0.1 功能；无「支持 35B」式模糊宣传。
 - [ ] `docs/privacy.md` 与 `AndroidManifest.xml` 一致：仅 `INTERNET` 用于用户主动模型下载、不自动联网、无账号、无遥测、无广告、无默认崩溃上传。
