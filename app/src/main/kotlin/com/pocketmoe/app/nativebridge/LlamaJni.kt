@@ -23,9 +23,14 @@ object LlamaJni {
         threads: Int,
         batchSize: Int,
         backend: Int,
+        mtpEnabled: Boolean,
+        mtpDraftMax: Int,
     ): Long
 
     external fun nativeIsBackendAvailable(backend: Int): Boolean
+
+    /** MTP acceptance counters "rounds=,drafts=,accepted=,plain=,paused=", or null if MTP is off. */
+    external fun nativeMtpStats(handle: Long): String?
 
     /** Attaches an mmproj vision projector to an already loaded model. */
     external fun nativeSetMmproj(handle: Long, path: String, threads: Int): Boolean

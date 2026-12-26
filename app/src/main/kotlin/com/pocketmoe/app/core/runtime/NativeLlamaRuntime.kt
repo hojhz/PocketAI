@@ -89,6 +89,8 @@ class NativeLlamaRuntime : RuntimePort {
                     config.threads,
                     config.batchSize,
                     nativeId,
+                    config.mtpEnabled,
+                    config.mtpDraftMax,
                 )
             }
             if (handle != 0L) {
@@ -306,6 +308,10 @@ private class NativeLlamaSession(
 
     override fun countTokens(text: String): Int = jniLock.withLock {
         if (closed.get() || freed) -1 else LlamaJni.nativeCountTokens(handle, text)
+    }
+
+    override fun mtpStats(): String? = jniLock.withLock {
+        if (closed.get() || freed) null else LlamaJni.nativeMtpStats(handle)
     }
 
     override fun dropVisionProjector() {

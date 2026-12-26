@@ -13,7 +13,7 @@ mod pure;
 use core::any::Any;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -48,6 +48,14 @@ const MAX_BATCH_SIZE: i32 = 65536;
 const MAX_THREADS: i32 = 256;
 const MAX_TOKEN_BYTES: usize = 1 << 20;
 const MAX_TEMPLATE_BYTES: usize = 64 << 20;
+/// Upper bound for the configurable MTP draft length (tokens per round).
+const MTP_DRAFT_MAX_LIMIT: i32 = 3;
+/// Draft rounds kept in the rolling acceptance window before judging.
+const MTP_ACCEPT_WINDOW: usize = 16;
+/// Pause drafting when the window's mean accepted drafts per round drops below this.
+const MTP_MIN_ACCEPT_PER_ROUND: f32 = 1.0;
+/// Plain single-step decode rounds to run before retrying a draft round.
+const MTP_PAUSE_ROUNDS: u32 = 64;
 
 // ---------------------------------------------------------------------------
 // Last error
@@ -91,6 +99,95 @@ fn set_error_from_panic(base: &str, payload: &(dyn Any + Send)) {
 // Engine
 // ---------------------------------------------------------------------------
 
+/// Adaptive fallback bookkeeping for MTP drafting: pauses drafting when the
+/// recent acceptance rate shows it is a net loss (pure logic, unit tested).
+#[derive(Default)]
+struct MtpAdaptive {
+    /// Plain decode rounds left before drafting is tried again.
+    pause_left: u32,
+    /// Accepted drafts per round for the most recent draft rounds.
+    window: VecDeque<u32>,
+    /// The next draft round is a probe after a pause; zero accepts re-pauses.
+    probe_pending: bool,
+    stat_rounds: u64,
+    stat_drafts: u64,
+    stat_accepted: u64,
+    stat_plain: u64,
+}
+
+impl MtpAdaptive {
+    fn is_paused(&self) -> bool {
+        self.pause_left > 0
+    }
+
+    /// True when the window is full and its mean is below MTP_MIN_ACCEPT_PER_ROUND.
+    fn window_suggests_pause(window: &VecDeque<u32>) -> bool {
+        if window.len() < MTP_ACCEPT_WINDOW {
+            return false;
+        }
+        let sum: u64 = window.iter().map(|&v| v as u64).sum();
+        (sum as f32 / window.len() as f32) < MTP_MIN_ACCEPT_PER_ROUND
+    }
+
+    fn reset(&mut self) {
+        self.pause_left = 0;
+        self.window.clear();
+        self.probe_pending = false;
+    }
+
+    /// Record one completed draft round that accepted `n_accepted` of `n_draft` tokens.
+    fn note_draft_round(&mut self, n_draft: usize, n_accepted: usize) {
+        self.stat_rounds += 1;
+        self.stat_drafts += n_draft as u64;
+        self.stat_accepted += n_accepted as u64;
+        let probe = std::mem::take(&mut self.probe_pending);
+        self.window.push_back(n_accepted as u32);
+        if self.window.len() > MTP_ACCEPT_WINDOW {
+            self.window.pop_front();
+        }
+        if MtpAdaptive::window_suggests_pause(&self.window)
+            || (probe && n_accepted == 0)
+        {
+            self.pause_left = MTP_PAUSE_ROUNDS;
+            self.window.clear();
+        }
+    }
+
+    /// Record one plain single-step decode round. Returns true while still paused.
+    fn note_plain_round(&mut self) -> bool {
+        self.stat_plain += 1;
+        if self.pause_left > 0 {
+            self.pause_left -= 1;
+            if self.pause_left == 0 {
+                self.probe_pending = true;
+            }
+        }
+        self.pause_left > 0
+    }
+}
+
+/// Experimental MTP (multi-token prediction) speculative decoding state.
+/// Enabled only for models that ship `nextn_predict_layers` metadata.
+struct MtpState {
+    /// Separate llama_context created with LLAMA_CONTEXT_TYPE_MTP and
+    /// ctx_other = the target context. Runs the model's trained MTP block.
+    ctx: *mut llama_context,
+    n_embd: i32,
+    n_max: i32,
+    /// h_nextn row of the last target token (fed as state to the MTP block).
+    pending_h: Vec<f32>,
+    /// h_nextn rows of the most recent target verification batch.
+    verify_h: Vec<f32>,
+    verify_rows: i32,
+    /// Current draft tokens produced by the MTP block.
+    draft: Vec<llama_token>,
+    /// Accepted tokens not yet handed to the caller.
+    queue: VecDeque<llama_token>,
+    id_last: llama_token,
+    session_active: bool,
+    adaptive: MtpAdaptive,
+}
+
 struct NativeState {
     prompt_tokens: i32,
     generated_tokens: i32,
@@ -109,6 +206,7 @@ struct NativeState {
     cache_dirty: bool,
     last_prompt_bytes: Vec<u8>,
     last_prompt_tokens: Vec<llama_token>,
+    mtp: Option<MtpState>,
 }
 
 impl NativeState {
@@ -130,6 +228,7 @@ impl NativeState {
             cache_dirty: false,
             last_prompt_bytes: Vec::new(),
             last_prompt_tokens: Vec::new(),
+            mtp: None,
         }
     }
 }
@@ -233,6 +332,15 @@ fn release_native_resources(state: &mut NativeState, has_logits: &AtomicBool) {
         }
         state.sampler = ptr::null_mut();
     }
+    if let Some(mtp) = state.mtp.as_mut() {
+        if !mtp.ctx.is_null() {
+            unsafe {
+                ffi::llama_free(mtp.ctx);
+            }
+            mtp.ctx = ptr::null_mut();
+        }
+    }
+    state.mtp = None;
     if !state.context.is_null() {
         unsafe {
             ffi::llama_free(state.context);
@@ -598,8 +706,7 @@ fn decode_token_span_fill(
             *error = "llama_batch_ext_set_pos failed".to_string();
             return DecodeOutcome::Error;
         }
-        if output_last
-            && i + 1 == tokens.len()
+        if output_last && i + 1 == tokens.len()
             && !unsafe { ffi::llama_batch_ext_set_output_logits(batch, index, true) }
         {
             *error = "llama_batch_ext_set_output_logits failed".to_string();
@@ -616,6 +723,293 @@ fn decode_token_span_fill(
     }
     *error = format!("llama_process(decode) failed with code {}", status);
     DecodeOutcome::Error
+}
+
+// ---------------------------------------------------------------------------
+// MTP (multi-token prediction) speculative decoding helpers
+// ---------------------------------------------------------------------------
+
+/// Feed a just-decoded target batch to the MTP draft context and record its
+/// h_nextn rows. Mirrors common_speculative_impl_draft_mtp::process for the
+/// non-memory-shared single-head case (qwen35 dense).
+unsafe fn mtp_after_target_decode(
+    state: &mut NativeState,
+    tokens: &[llama_token],
+    start_pos: llama_pos,
+    error: &mut String,
+) -> DecodeOutcome {
+    let (ctx_dft, n_embd) = match state.mtp.as_ref() {
+        Some(m) => (m.ctx, m.n_embd),
+        None => return DecodeOutcome::Success,
+    };
+    let n = tokens.len();
+    if n == 0 {
+        return DecodeOutcome::Success;
+    }
+    let ctx = state.context;
+    let batch = ffi::llama_batch_ext_init(ctx_dft);
+    if batch.is_null() {
+        *error = "failed to allocate MTP draft batch".to_string();
+        return DecodeOutcome::Error;
+    }
+    let mut outcome = DecodeOutcome::Success;
+    for k in 0..n {
+        let idx = ffi::llama_batch_ext_add_token(batch, 0, tokens[k]);
+        if idx < 0 {
+            *error = "MTP draft batch add_token failed".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+        let pos = start_pos + k as llama_pos;
+        if !ffi::llama_batch_ext_set_pos(batch, idx, &pos) {
+            *error = "MTP draft batch set_pos failed".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+        let state_ptr: *const f32 = if k == 0 {
+            state.mtp.as_ref().unwrap().pending_h.as_ptr()
+        } else {
+            ffi::llama_get_embeddings_nextn_ith(ctx, (k - 1) as i32)
+        };
+        if state_ptr.is_null() {
+            *error = "MTP h_nextn row is null".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+        let embd = ffi::llama_embd {
+            data: state_ptr,
+            n_rows: 1,
+            n_embd: n_embd as usize,
+        };
+        if !ffi::llama_batch_ext_set_embd_state(batch, idx, embd) {
+            *error = "MTP draft batch set_embd_state failed".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+    }
+    if outcome == DecodeOutcome::Success {
+        let status = ffi::llama_process(ctx_dft, LLAMA_PROCESS_TYPE_DECODE, batch);
+        if status == 2 {
+            outcome = DecodeOutcome::Aborted;
+        } else if status != 0 {
+            *error = format!("MTP draft process failed with code {}", status);
+            outcome = DecodeOutcome::Error;
+        }
+    }
+    ffi::llama_batch_ext_free(batch);
+    if outcome != DecodeOutcome::Success {
+        return outcome;
+    }
+
+    let total = n * n_embd as usize;
+    let m = state.mtp.as_mut().unwrap();
+    m.verify_h.resize(total, 0.0);
+    for i in 0..n {
+        let p = ffi::llama_get_embeddings_nextn_ith(ctx, i as i32);
+        if p.is_null() {
+            *error = "MTP h_nextn row is null".to_string();
+            return DecodeOutcome::Error;
+        }
+        std::ptr::copy_nonoverlapping(p, m.verify_h.as_mut_ptr().add(i * n_embd as usize), n_embd as usize);
+    }
+    m.verify_rows = n as i32;
+    m.pending_h.copy_from_slice(&m.verify_h[total - n_embd as usize..total]);
+    DecodeOutcome::Success
+}
+
+/// Run one MTP draft loop: feed id_last + pending_h through the MTP block,
+/// then autoregressively draft up to n_max tokens (greedy argmax candidates).
+unsafe fn mtp_draft(state: &mut NativeState, error: &mut String) -> DecodeOutcome {
+    let (ctx_dft, n_embd, n_max) = match state.mtp.as_ref() {
+        Some(m) => (m.ctx, m.n_embd, m.n_max),
+        None => return DecodeOutcome::Success,
+    };
+    let vocab = state.vocab;
+    let n_vocab = ffi::llama_vocab_n_tokens(vocab);
+    let mut cur_h = state.mtp.as_ref().unwrap().pending_h.clone();
+    let mut cur_token = state.mtp.as_ref().unwrap().id_last;
+    let base_pos = state.next_pos;
+    let cap = ffi::llama_n_ctx(state.context) as i32;
+    let n_max = n_max.min((cap - base_pos - 1).max(0));
+    if n_max <= 0 {
+        *error = "context capacity reached".to_string();
+        return DecodeOutcome::Error;
+    }
+    let mut draft: Vec<llama_token> = Vec::with_capacity(n_max as usize);
+
+    let batch = ffi::llama_batch_ext_init(ctx_dft);
+    if batch.is_null() {
+        *error = "failed to allocate MTP draft batch".to_string();
+        return DecodeOutcome::Error;
+    }
+    let mut outcome = DecodeOutcome::Success;
+    for step in 0..n_max {
+        ffi::llama_batch_ext_clear(batch);
+        let idx = ffi::llama_batch_ext_add_token(batch, 0, cur_token);
+        if idx < 0 {
+            *error = "MTP draft batch add_token failed".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+        let pos = base_pos + step as llama_pos;
+        if !ffi::llama_batch_ext_set_pos(batch, idx, &pos)
+            || !ffi::llama_batch_ext_set_output_logits(batch, idx, true)
+        {
+            *error = "MTP draft batch position/logits setup failed".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+        let embd = ffi::llama_embd {
+            data: cur_h.as_ptr(),
+            n_rows: 1,
+            n_embd: n_embd as usize,
+        };
+        if !ffi::llama_batch_ext_set_embd_state(batch, idx, embd) {
+            *error = "MTP draft batch set_embd_state failed".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+        let status = ffi::llama_process(ctx_dft, LLAMA_PROCESS_TYPE_DECODE, batch);
+        if status == 2 {
+            outcome = DecodeOutcome::Aborted;
+            break;
+        }
+        if status != 0 {
+            *error = format!("MTP draft process failed with code {}", status);
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+        let logits = ffi::llama_get_logits_ith(ctx_dft, idx);
+        if logits.is_null() {
+            *error = "MTP draft logits are null".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+        let mut best: llama_token = 0;
+        let mut best_logit = f32::NEG_INFINITY;
+        for t in 0..n_vocab {
+            let v = *logits.add(t as usize);
+            if v > best_logit {
+                best_logit = v;
+                best = t;
+            }
+        }
+        draft.push(best);
+        let hp = ffi::llama_get_embeddings_nextn_ith(ctx_dft, idx);
+        if hp.is_null() {
+            *error = "MTP draft h_nextn row is null".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+        cur_h.clear();
+        cur_h.extend_from_slice(std::slice::from_raw_parts(hp, n_embd as usize));
+        cur_token = best;
+    }
+    ffi::llama_batch_ext_free(batch);
+    if outcome == DecodeOutcome::Success {
+        // Drop KV produced by the speculative chain so the verification pass can
+        // rebuild the accepted prefix cleanly (mirrors common_speculative's
+        // seq_rm after draft before the target verify).
+        let trimmed = ffi::llama_memory_seq_rm(ffi::llama_get_memory(ctx_dft), 0, base_pos, -1);
+        if !trimmed {
+            *error = "MTP draft context rollback failed".to_string();
+            return DecodeOutcome::Error;
+        }
+        state.mtp.as_mut().unwrap().draft = draft;
+    }
+    outcome
+}
+
+/// Verify the current draft with one target batch, sample accepted tokens,
+/// and queue all tokens produced by the round for nativeNextToken callers.
+unsafe fn mtp_verify_round(state: &mut NativeState, error: &mut String) -> DecodeOutcome {
+    let (ctx_dft, n_embd) = match state.mtp.as_ref() {
+        Some(m) => (m.ctx, m.n_embd),
+        None => return DecodeOutcome::Success,
+    };
+    let draft = state.mtp.as_ref().unwrap().draft.clone();
+    let id_last = state.mtp.as_ref().unwrap().id_last;
+    let base = state.next_pos;
+    let n_draft = draft.len();
+    // n_draft == 0 is the plain single-step path: only id_last is decoded.
+
+    let batch = ffi::llama_batch_ext_init(state.context);
+    if batch.is_null() {
+        *error = "failed to allocate MTP verification batch".to_string();
+        return DecodeOutcome::Error;
+    }
+    let mut outcome = DecodeOutcome::Success;
+    let mut all = Vec::with_capacity(n_draft + 1);
+    all.push(id_last);
+    all.extend_from_slice(&draft);
+    for (i, &tok) in all.iter().enumerate() {
+        let idx = ffi::llama_batch_ext_add_token(batch, 0, tok);
+        if idx < 0 {
+            *error = "MTP verification batch add_token failed".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+        let pos = base + i as llama_pos;
+        if !ffi::llama_batch_ext_set_pos(batch, idx, &pos)
+            || !ffi::llama_batch_ext_set_output_logits(batch, idx, true)
+        {
+            *error = "MTP verification batch setup failed".to_string();
+            outcome = DecodeOutcome::Error;
+            break;
+        }
+    }
+    if outcome == DecodeOutcome::Success {
+        let status = ffi::llama_process(state.context, LLAMA_PROCESS_TYPE_DECODE, batch);
+        if status == 2 {
+            outcome = DecodeOutcome::Aborted;
+        } else if status != 0 {
+            *error = format!("MTP verification process failed with code {}", status);
+            outcome = DecodeOutcome::Error;
+        }
+    }
+    ffi::llama_batch_ext_free(batch);
+    if outcome != DecodeOutcome::Success {
+        return outcome;
+    }
+
+    let processed = mtp_after_target_decode(state, &all, base, error);
+    if processed != DecodeOutcome::Success {
+        return processed;
+    }
+
+    let mut ids: Vec<llama_token> = Vec::with_capacity(n_draft + 1);
+    let mut i = 0usize;
+    while i < n_draft {
+        let id = ffi::llama_sampler_sample(state.sampler, state.context, i as i32);
+        ids.push(id);
+        if id != draft[i] || (ffi::llama_vocab_is_eog(state.vocab, id) && i + 1 < n_draft) {
+            break;
+        }
+        i += 1;
+    }
+    if i == n_draft {
+        let id = ffi::llama_sampler_sample(state.sampler, state.context, n_draft as i32);
+        ids.push(id);
+    }
+    let n_accepted = ids.len() - 1;
+    let new_next = base + ids.len() as llama_pos;
+
+    {
+        let m = state.mtp.as_mut().unwrap();
+        let off = n_accepted * n_embd as usize;
+        m.pending_h.copy_from_slice(&m.verify_h[off..off + n_embd as usize]);
+        m.queue.extend(ids.iter().copied());
+        m.id_last = *ids.last().unwrap();
+        m.draft.clear();
+    }
+    let trimmed = ffi::llama_memory_seq_rm(ffi::llama_get_memory(state.context), 0, new_next, -1);
+    if !trimmed {
+        *error = "MTP verification could not roll back rejected draft tokens".to_string();
+        return DecodeOutcome::Error;
+    }
+    let _ = ffi::llama_memory_seq_rm(ffi::llama_get_memory(ctx_dft), 0, new_next, -1);
+    state.next_pos = new_next;
+    DecodeOutcome::Success
 }
 
 const PENALTY_LAST_N: i32 = 128;
@@ -1014,6 +1408,8 @@ unsafe fn native_load_model_impl(
     threads: jint,
     batch_size: jint,
     backend: jint,
+    mtp_enabled: jboolean,
+    mtp_draft_max: jint,
 ) -> jlong {
     let path = match jstring_to_utf8(env, jpath) {
         Some(path) => path,
@@ -1053,6 +1449,7 @@ unsafe fn native_load_model_impl(
     } else {
         512
     };
+    let mtp_draft_max = mtp_draft_max.clamp(1, MTP_DRAFT_MAX_LIMIT);
 
     let mut backend_error = String::new();
     let selected_device = ffi::find_backend_device(backend, &mut backend_error);
@@ -1069,6 +1466,7 @@ unsafe fn native_load_model_impl(
         model_params.devices = selected_devices.as_mut_ptr();
         model_params.n_gpu_layers = 99;
     }
+    model_params.load_mtp = mtp_enabled != 0;
     let model = ffi::llama_model_load_from_file(path_c.as_ptr(), model_params);
     if model.is_null() {
         set_error("llama_model_load_from_file failed");
@@ -1101,6 +1499,14 @@ unsafe fn native_load_model_impl(
     context_params.n_threads_batch = requested_threads;
     context_params.abort_callback = Some(engine_abort_callback);
     context_params.abort_callback_data = Arc::as_ptr(&engine) as *mut c_void;
+    let mtp_supported = mtp_enabled != 0
+        && ffi::llama_model_n_layer_nextn(model) > 0
+        && ffi::llama_model_n_embd_nextn(model) > 0;
+    if mtp_supported {
+        // Bounded partial sequence removal needs one recurrent-state snapshot
+        // per possible draft token (Qwen3.5 hybrid layers).
+        context_params.n_rs_seq = mtp_draft_max as u32;
+    }
     // CPU-safe memory/bandwidth optimizations: Q8_0 KV cache + flash attention.
     // If a particular build cannot initialize this combination, retry with
     // the legacy F16/AUTO defaults before reporting failure.
@@ -1123,11 +1529,41 @@ unsafe fn native_load_model_impl(
         set_error("llama_init_from_model failed");
         return 0;
     }
+    let mut mtp_state: Option<MtpState> = None;
+    if mtp_supported {
+        let mut mtp_params = context_params;
+        mtp_params.ctx_type = 1; // LLAMA_CONTEXT_TYPE_MTP
+        mtp_params.ctx_other = context;
+        mtp_params.n_ctx = ffi::llama_n_ctx(context);
+        mtp_params.n_rs_seq = 0;
+        mtp_params.n_seq_max = 1;
+        let dft = ffi::llama_init_from_model(model, mtp_params);
+        if !dft.is_null() {
+            ffi::llama_set_embeddings_nextn(dft, true, true);
+            let n_embd = ffi::llama_model_n_embd_nextn(model);
+            mtp_state = Some(MtpState {
+                ctx: dft,
+                n_embd,
+                n_max: mtp_draft_max,
+                pending_h: vec![0.0; n_embd as usize],
+                verify_h: Vec::new(),
+                verify_rows: 0,
+                draft: Vec::new(),
+                queue: VecDeque::new(),
+                id_last: 0,
+                session_active: false,
+                adaptive: MtpAdaptive::default(),
+            });
+        } else {
+            set_error("MTP draft context init failed");
+        }
+    }
     {
         let mut state = lock(&engine.command_mutex);
         state.context = context;
         state.cache_backend = backend;
         state.cache_n_ctx = requested_context as u32;
+        state.mtp = mtp_state;
         let vocab = ffi::llama_model_get_vocab(model);
         if vocab.is_null() {
             release_native_resources(&mut state, &engine.has_logits);
@@ -1488,6 +1924,13 @@ unsafe fn native_start_prompt_with_images_impl(
     state.prompt_tokens = 0;
     state.generated_tokens = 0;
     engine.has_logits.store(false, Ordering::Relaxed);
+    if let Some(mtp) = state.mtp.as_mut() {
+        mtp.session_active = false;
+        mtp.adaptive.reset();
+    }
+    if state.mtp.is_some() && !state.context.is_null() {
+        ffi::llama_set_embeddings_nextn(state.context, false, false);
+    }
 
     let prompt = match jstring_to_utf8(env, jprompt) {
         Some(prompt) => prompt,
@@ -1751,6 +2194,14 @@ unsafe fn native_start_prompt_impl(
     state.generated_tokens = 0;
     engine.has_logits.store(false, Ordering::Relaxed);
 
+    if let Some(mtp) = state.mtp.as_mut() {
+        mtp.session_active = false;
+        mtp.adaptive.reset();
+    }
+    if state.mtp.is_some() && !state.context.is_null() {
+        ffi::llama_set_embeddings_nextn(state.context, false, false);
+    }
+
     let prompt = match jstring_to_utf8(env, jprompt) {
         Some(prompt) => prompt,
         None => {
@@ -1837,8 +2288,11 @@ unsafe fn native_start_prompt_impl(
     // Reuse the KV prefix from the previous turn (system prompt + chat
     // history + previous assistant reply) and only decode the new suffix.
     // Always re-evaluate at least the last token so fresh logits exist.
+    let mtp_loaded = state.mtp.is_some();
     let memory = ffi::llama_get_memory(state.context);
-    let mut common = if state.prefix_cache_valid {
+    let mut common = if mtp_loaded {
+        0
+    } else if state.prefix_cache_valid {
         pure::common_prefix_len(&state.cached_tokens, &tokens)
     } else {
         0
@@ -1859,6 +2313,17 @@ unsafe fn native_start_prompt_impl(
             state.cached_tokens.truncate(common);
         }
     }
+    if mtp_loaded {
+        if let Some(m) = state.mtp.as_mut() {
+            ffi::llama_memory_clear(ffi::llama_get_memory(m.ctx), true);
+            m.pending_h.fill(0.0);
+            m.verify_h.clear();
+            m.verify_rows = 0;
+            m.draft.clear();
+            m.queue.clear();
+        }
+        ffi::llama_set_embeddings_nextn(state.context, true, false);
+    }
     state.cache_dirty = false;
     state.next_pos = common as llama_pos;
     if !state.sampler.is_null() {
@@ -1866,10 +2331,11 @@ unsafe fn native_start_prompt_impl(
     }
     state.sampler = new_sampler;
 
+    let process_end = if mtp_loaded { tokens.len() - 1 } else { tokens.len() };
     let mut position: llama_pos = common as llama_pos;
     let mut offset: usize = common;
     state.cache_dirty = true;
-    while offset < tokens.len() {
+    while offset < process_end {
         if engine.closing.load(Ordering::Acquire) {
             set_error("engine is closing");
             return PROMPT_CANCELLED;
@@ -1879,15 +2345,17 @@ unsafe fn native_start_prompt_impl(
             return PROMPT_CANCELLED;
         }
 
-        let remaining = (tokens.len() - offset) as i32;
+        let remaining = (process_end - offset) as i32;
         let chunk_size = batch_capacity.min(remaining);
-        let is_last_chunk = offset + chunk_size as usize == tokens.len();
+        let is_last_chunk = offset + chunk_size as usize == process_end;
         let mut decode_error = String::new();
+        // For MTP, prompt positions need h_nextn rows (unmasked embeddings_nextn
+        // stores them for all tokens) but no logits: output flags stay false.
         let outcome = decode_token_span(
             state.context,
             &tokens[offset..offset + chunk_size as usize],
             position,
-            is_last_chunk,
+            is_last_chunk && !mtp_loaded,
             &mut decode_error,
         );
         if outcome == DecodeOutcome::Aborted {
@@ -1901,6 +2369,27 @@ unsafe fn native_start_prompt_impl(
         if outcome != DecodeOutcome::Success {
             set_error(&decode_error);
             return PROMPT_ERROR;
+        }
+        if mtp_loaded {
+            let mut mtp_error = String::new();
+            let mtp_outcome = mtp_after_target_decode(
+                &mut state,
+                &tokens[offset..offset + chunk_size as usize],
+                position,
+                &mut mtp_error,
+            );
+            if mtp_outcome == DecodeOutcome::Aborted {
+                if engine.closing.load(Ordering::Acquire) {
+                    set_error("engine is closing");
+                } else {
+                    set_error("prompt processing cancelled");
+                }
+                return PROMPT_CANCELLED;
+            }
+            if mtp_outcome != DecodeOutcome::Success {
+                set_error(&mtp_error);
+                return PROMPT_ERROR;
+            }
         }
         offset += chunk_size as usize;
         position += chunk_size;
@@ -1917,9 +2406,20 @@ unsafe fn native_start_prompt_impl(
 
     state.prompt_tokens = actual_count;
     state.next_pos = position;
-    state.cached_tokens.truncate(common);
-    state.cached_tokens.extend_from_slice(&tokens[common..]);
-    state.prefix_cache_valid = true;
+    if mtp_loaded {
+        let m = state.mtp.as_mut().unwrap();
+        m.session_active = true;
+        m.id_last = tokens[tokens.len() - 1];
+        m.draft.clear();
+        m.queue.clear();
+        m.adaptive.reset();
+        state.cached_tokens.clear();
+        state.prefix_cache_valid = false;
+    } else {
+        state.cached_tokens.truncate(common);
+        state.cached_tokens.extend_from_slice(&tokens[common..]);
+        state.prefix_cache_valid = true;
+    }
     state.cache_dirty = false;
     engine.has_logits.store(true, Ordering::Relaxed);
     generation_guard.keep_active = true;
@@ -1965,6 +2465,10 @@ unsafe fn native_next_token_impl(
         engine.has_logits.store(false, Ordering::Relaxed);
         set_error("context capacity reached");
         return return_token_status(env, status_out, TOKEN_STATUS_ERROR);
+    }
+
+    if state.mtp.as_ref().is_some_and(|m| m.session_active) {
+        return native_next_token_mtp_impl(env, &engine, &mut state, &mut generation_guard, status_out);
     }
 
     let token = ffi::llama_sampler_sample(state.sampler, state.context, -1);
@@ -2036,6 +2540,102 @@ unsafe fn native_next_token_impl(
     bytes
 }
 
+unsafe fn native_next_token_mtp_impl(
+    env: JniEnvPtr,
+    engine: &Engine,
+    state: &mut NativeState,
+    generation_guard: &mut ActiveGenerationGuard<'_>,
+    status_out: jintArray,
+) -> jbyteArray {
+    if state.mtp.as_ref().unwrap().queue.is_empty() {
+        let mut error = String::new();
+        let paused = state.mtp.as_ref().unwrap().adaptive.is_paused();
+        let n_draft;
+        if paused {
+            // Plain single-step decode: keep the draft context in sync, no logits.
+            state.mtp.as_mut().unwrap().draft.clear();
+            n_draft = 0;
+        } else {
+            let draft_outcome = mtp_draft(state, &mut error);
+            if draft_outcome == DecodeOutcome::Aborted {
+                engine.has_logits.store(false, Ordering::Relaxed);
+                if engine.closing.load(Ordering::Acquire) {
+                    set_error("engine is closing");
+                    return return_token_status(env, status_out, TOKEN_STATUS_CLOSING_OR_INVALID);
+                }
+                set_error("generation cancelled");
+                return return_token_status(env, status_out, TOKEN_STATUS_CANCELLED);
+            }
+            if draft_outcome != DecodeOutcome::Success {
+                engine.has_logits.store(false, Ordering::Relaxed);
+                set_error(&error);
+                return return_token_status(env, status_out, TOKEN_STATUS_ERROR);
+            }
+            n_draft = state.mtp.as_ref().unwrap().draft.len();
+        }
+        let verify_outcome = mtp_verify_round(state, &mut error);
+        if verify_outcome == DecodeOutcome::Aborted {
+            engine.has_logits.store(false, Ordering::Relaxed);
+            if engine.closing.load(Ordering::Acquire) {
+                set_error("engine is closing");
+                return return_token_status(env, status_out, TOKEN_STATUS_CLOSING_OR_INVALID);
+            }
+            set_error("generation cancelled");
+            return return_token_status(env, status_out, TOKEN_STATUS_CANCELLED);
+        }
+        if verify_outcome != DecodeOutcome::Success {
+            engine.has_logits.store(false, Ordering::Relaxed);
+            set_error(&error);
+            return return_token_status(env, status_out, TOKEN_STATUS_ERROR);
+        }
+        let m = state.mtp.as_mut().unwrap();
+        let n_accepted = (m.queue.len() - 1) as u64;
+        if n_draft == 0 {
+            m.adaptive.note_plain_round();
+        } else {
+            m.adaptive.note_draft_round(n_draft, n_accepted as usize);
+        }
+    }
+
+    let token = match state.mtp.as_mut().unwrap().queue.pop_front() {
+        Some(t) => t,
+        None => {
+            engine.has_logits.store(false, Ordering::Relaxed);
+            set_error("MTP produced no token");
+            return return_token_status(env, status_out, TOKEN_STATUS_ERROR);
+        }
+    };
+    if ffi::llama_vocab_is_eog(state.vocab, token) {
+        engine.has_logits.store(false, Ordering::Relaxed);
+        clear_error();
+        return return_token_status(env, status_out, TOKEN_STATUS_EOG);
+    }
+    let mut piece: Vec<u8> = Vec::new();
+    let mut piece_error = String::new();
+    if !token_piece_utf8(state.vocab, token, &mut piece, &mut piece_error) {
+        engine.has_logits.store(false, Ordering::Relaxed);
+        set_error(if piece_error.is_empty() {
+            "token decode failed"
+        } else {
+            piece_error.as_str()
+        });
+        return return_token_status(env, status_out, TOKEN_STATUS_ERROR);
+    }
+    let bytes = byte_array_from_bytes(env, &piece);
+    if bytes.is_null() {
+        engine.has_logits.store(false, Ordering::Relaxed);
+        return return_token_status(env, status_out, TOKEN_STATUS_ERROR);
+    }
+    if !write_token_status(env, status_out, TOKEN_STATUS_OK) {
+        jni::delete_local_ref(env, bytes);
+        return ptr::null_mut();
+    }
+    state.generated_tokens = state.generated_tokens.wrapping_add(1);
+    generation_guard.keep_active = true;
+    clear_error();
+    bytes
+}
+
 unsafe fn native_count_tokens_impl(
     env: JniEnvPtr,
     handle: jlong,
@@ -2092,6 +2692,9 @@ fn effective_cache_path(state: &NativeState) -> Option<PathBuf> {
 }
 
 unsafe fn try_load_prompt_cache(state: &mut NativeState) -> bool {
+    if state.mtp.is_some() {
+        return false;
+    }
     let path = match effective_cache_path(state) {
         Some(path) => path,
         None => return false,
@@ -2167,6 +2770,9 @@ unsafe fn native_set_prompt_cache_path_impl(
         return JNI_FALSE;
     }
     state.prompt_cache_path = Some(PathBuf::from(path));
+    if state.mtp.is_some() {
+        return JNI_FALSE;
+    }
     if state.cached_tokens.is_empty() && !state.prefix_cache_valid {
         if try_load_prompt_cache(&mut state) {
             clear_error();
@@ -2184,6 +2790,7 @@ unsafe fn native_save_prompt_cache_impl(handle: jlong) -> jboolean {
     let state = lock(&engine.command_mutex);
     if engine.closing.load(Ordering::Acquire)
         || state.context.is_null()
+        || state.mtp.is_some()
         || !state.prefix_cache_valid
         || state.cache_dirty
         || state.cached_tokens.is_empty()
@@ -2473,9 +3080,20 @@ pub unsafe extern "system" fn Java_com_pocketmoe_app_nativebridge_LlamaJni_nativ
     threads: jint,
     batch_size: jint,
     backend: jint,
+    mtp_enabled: jboolean,
+    mtp_draft_max: jint,
 ) -> jlong {
     match catch_unwind(AssertUnwindSafe(|| unsafe {
-        native_load_model_impl(env, jpath, context_size, threads, batch_size, backend)
+        native_load_model_impl(
+            env,
+            jpath,
+            context_size,
+            threads,
+            batch_size,
+            backend,
+            mtp_enabled,
+            mtp_draft_max,
+        )
     })) {
         Ok(result) => result,
         Err(payload) => {
@@ -2762,5 +3380,128 @@ pub unsafe extern "system" fn Java_com_pocketmoe_app_nativebridge_LlamaJni_nativ
     })) {
         Ok(result) => result,
         Err(_) => ptr::null_mut(),
+    }
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_pocketmoe_app_nativebridge_LlamaJni_nativeMtpStats(
+    env: JniEnvPtr,
+    _this: jobject,
+    handle: jlong,
+) -> jstring {
+    match catch_unwind(AssertUnwindSafe(|| unsafe {
+        native_mtp_stats_impl(env, handle)
+    })) {
+        Ok(result) => result,
+        Err(payload) => {
+            set_error_from_panic("nativeMtpStats", payload.as_ref());
+            ptr::null_mut()
+        }
+    }
+}
+
+unsafe fn native_mtp_stats_impl(env: JniEnvPtr, handle: jlong) -> jstring {
+    let engine = match lookup_engine(handle) {
+        Some(engine) => engine,
+        None => {
+            set_error("invalid engine handle");
+            return ptr::null_mut();
+        }
+    };
+    let state = lock(&engine.command_mutex);
+    let text = match state.mtp.as_ref() {
+        Some(m) => format!(
+            "rounds={},drafts={},accepted={},plain={},paused={}",
+            m.adaptive.stat_rounds,
+            m.adaptive.stat_drafts,
+            m.adaptive.stat_accepted,
+            m.adaptive.stat_plain,
+            if m.adaptive.is_paused() { 1 } else { 0 },
+        ),
+        None => return ptr::null_mut(),
+    };
+    clear_error();
+    jstring_from_utf8(env, text.as_bytes())
+}
+
+#[cfg(test)]
+mod mtp_adaptive_tests {
+    use super::{MtpAdaptive, MTP_ACCEPT_WINDOW, MTP_PAUSE_ROUNDS};
+
+    fn fill_low_accept(a: &mut MtpAdaptive, accepted: u32, rounds: usize) {
+        for _ in 0..rounds {
+            a.note_draft_round(3, accepted as usize);
+        }
+    }
+
+    #[test]
+    fn pauses_after_full_window_below_threshold_then_resumes() {
+        let mut a = MtpAdaptive::default();
+        for _ in 0..MTP_ACCEPT_WINDOW - 1 {
+            a.note_draft_round(3, 0);
+            assert!(!a.is_paused(), "window not full yet");
+        }
+        a.note_draft_round(3, 0);
+        assert!(a.is_paused());
+        assert_eq!(a.pause_left, MTP_PAUSE_ROUNDS);
+        assert!(a.window.is_empty());
+        assert_eq!(a.stat_rounds, 16);
+        assert_eq!(a.stat_drafts, 48);
+        assert_eq!(a.stat_accepted, 0);
+
+        // While paused the state only counts plain rounds, one per step.
+        assert!(a.note_plain_round());
+        assert_eq!(a.pause_left, MTP_PAUSE_ROUNDS - 1);
+        for _ in 1..MTP_PAUSE_ROUNDS {
+            assert_eq!(a.note_plain_round(), a.pause_left > 0);
+        }
+        assert_eq!(a.pause_left, 0);
+        assert!(!a.is_paused());
+        assert_eq!(a.stat_plain, u64::from(MTP_PAUSE_ROUNDS));
+        assert!(a.probe_pending);
+
+        // A good draft round after the pause does not re-pause.
+        a.note_draft_round(3, 2);
+        assert!(!a.is_paused());
+        assert_eq!(a.window.len(), 1);
+    }
+
+    #[test]
+    fn good_acceptance_never_pauses() {
+        let mut a = MtpAdaptive::default();
+        for _ in 0..64 {
+            a.note_draft_round(3, 1);
+        }
+        assert!(!a.is_paused());
+        assert_eq!(a.window.len(), MTP_ACCEPT_WINDOW);
+        assert!(!MtpAdaptive::window_suggests_pause(&a.window));
+    }
+
+    #[test]
+    fn zero_accept_probe_round_repauses_immediately() {
+        let mut a = MtpAdaptive::default();
+        fill_low_accept(&mut a, 0, MTP_ACCEPT_WINDOW);
+        assert!(a.is_paused());
+        for _ in 0..MTP_PAUSE_ROUNDS {
+            a.note_plain_round();
+        }
+        assert!(!a.is_paused());
+        a.note_draft_round(3, 0);
+        assert!(a.is_paused());
+        assert_eq!(a.pause_left, MTP_PAUSE_ROUNDS);
+    }
+
+    #[test]
+    fn reset_clears_pause_but_keeps_totals() {
+        let mut a = MtpAdaptive::default();
+        fill_low_accept(&mut a, 0, MTP_ACCEPT_WINDOW);
+        a.note_plain_round();
+        a.reset();
+        assert!(!a.is_paused());
+        assert!(a.window.is_empty());
+        assert!(!a.probe_pending);
+        assert_eq!(a.stat_rounds, 16);
+        assert_eq!(a.stat_plain, 1);
     }
 }

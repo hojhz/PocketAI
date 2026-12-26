@@ -49,6 +49,10 @@ class AppContainer(context: Context) {
     )
     val runtime: RuntimePort = NativeLlamaRuntime()
     val sessionManager: InferenceSessionManager = InferenceSessionManager()
+
+    /** Session the chat screen currently holds; null while no model is loaded. Read by the settings screen. */
+    @Volatile
+    var activeSession: com.pocketmoe.app.core.runtime.RuntimeSession? = null
     internal val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     init {
         // Seed presets.json off the main thread so the first chat render only reads.

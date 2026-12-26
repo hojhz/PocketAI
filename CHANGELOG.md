@@ -1,5 +1,31 @@
 # 更新日志
 
+## v0.1.5 — 开发预览（MTP 草稿长度可调与自动回退）
+
+- MTP 草稿长度可在设置页调整：「每轮草拟 token 数」可选 1 / 2 / 3（默认 3，设置键 `mtp_draft_max`，随备份导出/恢复），下次加载模型生效。手机上开启 MTP 反而更慢时可先尝试 1 或 2
+- 自动回退：最近 16 个草稿回合平均每轮接受的草稿 token 少于 1 个时暂停草拟，改用单步普通解码 64 步后再试探一轮；试探轮一个草稿都未被接受则再次暂停。上下文较满或手机端每轮草稿开销较高时，速度不再长期低于关闭 MTP
+- 设置页 MTP 卡片新增统计：草稿回合数、草拟/接受的 token 数、接受率、平均每轮接受数、是否处于自动回退（进入或回到设置页时刷新）
+- 基准报告 notes 标注当前草稿长度
+- 版本号升级：`versionName 0.1.5`、`versionCode 6`
+
+## v0.1.4 — 开发预览（基准测试接入 MTP）
+
+- 修复基准测试不经过 MTP：`BenchmarkRunner` 的 `LoadConfig` 增加 `mtpEnabled = settings.mtpEnabled`（与聊天同一开关），
+  基准报告 notes 增加「MTP 投机解码：已开启/未开启」标注；`temperature=0f` 的 greedy 基准在 MTP 模型下可反映加速
+- 版本号升级：`versionName 0.1.4`、`versionCode 5`
+
+## v0.1.3 — 开发预览（MTP 修复）
+
+- 修复 MTP 开启后发送消息报 `MTP draft process failed with code -1`：`mtp_draft` 结束后未清除草稿上下文已写入的 KV，`mtp_after_target_decode` 在同一位置重复解码时 llama_process 返回 -1（decode: failed to initialize batch）。现在 mtp_draft 成功后对 ctx_dft 调 `llama_memory_seq_rm(..., base_pos, -1)` 再进入验证（与 llama.cpp common_speculative 的 seq_rm 一致）
+- 版本号升级：`versionName 0.1.3`、`versionCode 4`
+
+## v0.1.2 — 开发预览（MTP 投机解码）
+
+- 新增 MTP 投机解码（实验）：设置页「投机解码」新增「启用 MTP 投机解码」开关（默认关闭，`mtp_enabled`，随备份导出/恢复）；开启后文本对话加载模型时创建 `LLAMA_CONTEXT_TYPE_MTP` 草稿上下文，用模型自带 MTP 头一次草拟最多 3 个 token（`MTP_DRAFT_N_MAX=3`），再由主模型单批验证并接受；模型无 nextn 层或视觉回合自动走普通解码
+- Rust 桥接入：新增 MTP 辅助状态与 `llama_set_embeddings_nextn` / `llama_get_embeddings_nextn_ith` / `llama_batch_ext_set_embd_state` 等 FFI；`load_mtp=true`；target context `n_rs_seq=3`（Qwen3.5 hybrid 的 recurrent state 回滚）；prompt 预填逐段喂 h_nextn；MTP 时禁用 KV prefix cache 复用（回退普通路径）
+- 模型目录：新增「MTP 模型」分区与 `Qwen3.5-4B MTP Q4_K_M`（unsloth MTP GGUF，2.83GB，SHA-256 3874209…8630，含 mmproj-F16）目录项；用户已拼好的 Huihui-Qwen3.5-4B-abliterated MTP 文件可走 SAF 导入使用
+- 版本号升级：`versionName 0.1.2`、`versionCode 3`
+
 ## v0.1.1 — 开发预览（未发布）
 
 - 预设助手 / 提示词模板：内置 7 个预设（通用助手、翻译、总结/提炼、润色、代码解释、学习辅导、文档问答），支持新建、编辑、复制、删除；字段校验（名称、提示词长度、temperature/maxTokens 范围）；按会话应用系统提示词与推荐参数（只影响后续轮次，不重写历史）；删除在用的自定义预设自动回落到通用助手；设置页新增「预设助手」管理入口

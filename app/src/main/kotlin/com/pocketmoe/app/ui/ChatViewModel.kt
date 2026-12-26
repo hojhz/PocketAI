@@ -195,7 +195,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var conversationEpoch: Long = 0L
         private set
 
-    private var session: RuntimeSession? = null
+    private var currentSession: RuntimeSession? = null
+    private var session: RuntimeSession?
+        get() = currentSession
+        set(value) {
+            currentSession = value
+            app.activeSession = value
+        }
     private var visionProjectorLoaded = false
     private var job: Job? = null
     private var stopJob: Job? = null
@@ -936,6 +942,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                     mmProjPath = if (needVision) model.mmProjPath else null,
                                     promptCachePath = cachePath,
                                     excludeBackends = failedBackends.toSet(),
+                                    mtpEnabled = app.settings.mtpEnabled && !needVision,
+                                    mtpDraftMax = app.settings.mtpDraftMax,
                                 ),
                             )
                         }

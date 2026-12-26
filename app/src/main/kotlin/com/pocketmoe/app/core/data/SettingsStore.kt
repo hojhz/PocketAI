@@ -92,6 +92,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("tool_knowledge_enabled", true)
         set(v) = prefs.edit().putBoolean("tool_knowledge_enabled", v).apply()
 
+    /** Experimental MTP (multi-token prediction) speculative decoding. Off by default. */
+    var mtpEnabled: Boolean
+        get() = prefs.getBoolean("mtp_enabled", false)
+        set(v) = prefs.edit().putBoolean("mtp_enabled", v).apply()
+
+    /** Max draft tokens per MTP speculative round; clamped to 1..3. Takes effect on next model load. */
+    var mtpDraftMax: Int
+        get() = prefs.getInt("mtp_draft_max", 3).coerceIn(1, 3)
+        set(v) = prefs.edit().putInt("mtp_draft_max", v.coerceIn(1, 3)).apply()
+
     /** Snapshot of all settings for backups; never contains credentials (the app has none). */
     fun exportMap(): Map<String, Any?> {
         val out = LinkedHashMap<String, Any?>()
@@ -115,7 +125,7 @@ class SettingsStore(context: Context) {
         if (replace) editor.clear()
         for ((key, value) in values) {
             when (key) {
-                "context_size", "max_tokens", "threads_override" -> {
+                "context_size", "max_tokens", "threads_override", "mtp_draft_max" -> {
                     val number = (value as? Number)?.toInt() ?: continue
                     editor.putInt(key, number)
                 }
@@ -125,7 +135,7 @@ class SettingsStore(context: Context) {
                 }
                 "web_search_enabled", "tts_auto_speak", "download_use_mirror",
                 "tool_calculator_enabled", "tool_datetime_enabled",
-                "tool_knowledge_enabled" -> {
+                "tool_knowledge_enabled", "mtp_enabled" -> {
                     val flag = value as? Boolean ?: continue
                     editor.putBoolean(key, flag)
                 }

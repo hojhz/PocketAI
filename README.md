@@ -6,12 +6,11 @@ PocketAI是一个面向小内存 Android 旗舰手机的本地大模型运行时
 
 ## 当前状态
 
-`v0.1.1` 开发预览（`versionCode 2`）。在 v0.1.0（两 flavor 单测、Lint 与
-Redmi K100 Pro Max NPU/CPU 冒烟）的基础上，新增本地知识库 RAG、受控工具调用与快捷技能、
-预设助手/提示词模板、对话体验补齐（重生成/编辑重发/复制/代码块复制/折叠/多图与拍照/
-会话重命名置顶导出）以及 ZIP 备份与恢复。JVM 单测、Lint 与构建结果见
-[docs/implementation-status.md](docs/implementation-status.md)；真机回归清单见 HANDOFF §9，
-最新功能尚未在真机上验证。
+`v0.1.5` 开发预览（`versionCode 6`）。在 v0.1.1（本地知识库 RAG、工具调用、预设助手、
+对话体验完善、ZIP 备份与恢复）的基础上，新增实验性 **MTP 投机解码**：设置页「投机解码」
+开关，配合带 MTP 头的 Qwen3.5 模型（新增 `Qwen3.5-4B MTP Q4_K_M` 目录）用 MTP 头草拟
+1–3 个 token（设置页可调，接受率偏低时自动回退为普通解码）再由主模型批量验证。JVM 单测、Lint 与构建结果见
+[docs/implementation-status.md](docs/implementation-status.md)；真机验证尚未执行。
 
 | 能力 | 状态 |
 |---|---|
@@ -34,6 +33,7 @@ Redmi K100 Pro Max NPU/CPU 冒烟）的基础上，新增本地知识库 RAG、�
 | 工具调用 / 快捷技能（计算器、日期时间、联网搜索、知识库检索，每轮最多 3 次） | v0.1.1 已实现，待真机验证；联网搜索保持默认关闭 |
 | 对话体验：重生成/编辑重发、复制、代码块复制、长消息折叠、多图与拍照、会话重命名/置顶/导出 | v0.1.1 已实现，待真机验证 |
 | 备份与恢复（ZIP + manifest 校验、合并/替换、自动回滚，不含模型权重） | v0.1.1 已实现，待真机验证 |
+| MTP 投机解码（设置开关、Qwen3.5-4B MTP 目录、Rust MTP 草稿/验证循环） | v0.1.4 已实现，待真机验证 |
 | Vulkan GPU、9B 实验档 | v0.2 计划，未实现 |
 | Qwen4-35B-A3B MoE 流式加载 | 研究轨道，未实现 |
 

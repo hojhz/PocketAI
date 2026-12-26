@@ -230,6 +230,8 @@ class BenchmarkRunner(private val context: Context) {
                         batchSize = 512,
                         maxParallel = preset.maxParallel,
                         backendPreference = preference,
+                        mtpEnabled = settings.mtpEnabled,
+                        mtpDraftMax = settings.mtpDraftMax,
                     ),
                 )
                 session = loaded
@@ -263,6 +265,8 @@ class BenchmarkRunner(private val context: Context) {
                     storageReadBytes = storageReadBytes,
                     metrics = metrics,
                     thermal = thermal,
+                    mtpEnabled = settings.mtpEnabled,
+                    mtpDraftMax = settings.mtpDraftMax,
                 )
                 val report = BenchmarkReport(
                     timestamp = startedAt,
@@ -306,8 +310,11 @@ class BenchmarkRunner(private val context: Context) {
         storageReadBytes: Long,
         metrics: BenchmarkGenerationMetrics,
         thermal: ThermalSnapshot,
+        mtpEnabled: Boolean = false,
+        mtpDraftMax: Int = 3,
     ): String = buildList {
         add("单次短测，非正式对比数据；正式结果需按 docs/benchmark.md 做 10 轮。")
+        add(if (mtpEnabled) "MTP 投机解码：已开启（草稿长度 $mtpDraftMax）。" else "MTP 投机解码：未开启。")
         if (peakPssMb < 0.0) add("PSS 采样不可用，peakPssMb 记为 -1。")
         if (batteryTempC < 0.0) add("电池温度不可用，batteryTempC 记为 -1。")
         if (storageReadBytes < 0L) add("/proc/self/io read_bytes 不可用，storageReadBytes 记为 -1。")

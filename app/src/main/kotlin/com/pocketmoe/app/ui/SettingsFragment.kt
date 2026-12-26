@@ -12,6 +12,8 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
@@ -20,7 +22,9 @@ import com.pocketmoe.app.BuildConfig
 import com.pocketmoe.app.MainActivity
 import com.pocketmoe.app.R
 import com.pocketmoe.app.appContainer
+import com.pocketmoe.app.nativebridge.LlamaJni
 import kotlin.math.roundToInt
+import java.util.Locale
 
 class SettingsFragment : Fragment() {
     private lateinit var backendHost: LinearLayout
@@ -36,6 +40,7 @@ class SettingsFragment : Fragment() {
     private lateinit var status: TextView
     private var selectedBackend = "auto"
     private var threadCount = 4
+    private var mtpStatsLabel: TextView? = null
 
     private val backendKeys = listOf("auto", "hexagon", "opencl", "cpu")
 
@@ -88,6 +93,10 @@ class SettingsFragment : Fragment() {
 
         root.addView(ctx.sectionHeader("推理参数", "$memoryGb GB SAFE"))
         root.addView(ctx.buildParametersCard(presetThreads))
+
+        root.addView(ctx.sectionHeader("投机解码", "MTP · 实验"))
+        root.addView(ctx.buildMtpCard().also { mtpStatsLabel = it.findViewById(MTP_STATS_VIEW_ID) })
+        refreshMtpStats()
 
         root.addView(ctx.sectionHeader("系统提示词"))
         root.addView(ctx.buildSystemPromptCard())
@@ -523,6 +532,123 @@ class SettingsFragment : Fragment() {
         })
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshMtpStats()
+    }
+
+    private fun refreshMtpStats() {
+        val view = mtpStatsLabel ?: return
+        if (!LlamaJni.isLoaded) {
+            view.text = "MTP 统计：原生库未加载"
+            return
+        }
+        val current = context?.appContainer?.activeSession
+        if (current == null) {
+            view.text = "MTP 统计：暂无（加载模型并对话后显示）"
+            return
+        }
+        val raw = try {
+            current.mtpStats()
+        } catch (e: Throwable) {
+            "MTP 统计：读取失败（${e.message ?: e.javaClass.simpleName}）".also { view.text = it; return }
+        }
+        if (raw == null) {
+            view.text = "MTP 统计：暂无（需开启 MTP 并加载模型）"
+            return
+        }
+        view.text = formatMtpStats(raw)
+    }
+
+    private fun formatMtpStats(raw: String): String {
+        val map = HashMap<String, Long>()
+        for (part in raw.split(',')) {
+            val kv = part.trim().split('=', limit = 2)
+            val key = kv.getOrNull(0)?.trim() ?: continue
+            val value = kv.getOrNull(1)?.trim()?.toLongOrNull() ?: continue
+            map[key] = value
+        }
+        val rounds = map["rounds"]
+        val drafts = map["drafts"]
+        val accepted = map["accepted"]
+        val plain = map["plain"]
+        val paused = map["paused"]
+        if (rounds == null || drafts == null || accepted == null || plain == null || paused == null) {
+            return "MTP 统计：数据格式异常：$raw"
+        }
+        val rate = if (drafts == 0L) 0.0 else accepted.toDouble() / drafts.toDouble() * 100.0
+        val avg = if (rounds == 0L) 0.0 else accepted.toDouble() / rounds.toDouble()
+        return "MTP 统计：草稿回合 $rounds，草拟 $drafts 个 token，接受 $accepted 个（${String.format(Locale.US, "%.1f", rate)}%），平均每轮接受 ${String.format(Locale.US, "%.2f", avg)} 个，普通解码 $plain 回合\n" +
+            (if (paused == 1L) "自动回退：进行中（接受率偏低时已暂停草拟）" else "自动回退：未触发")
+    }
+
+    private fun Context.buildMtpCard(): LinearLayout = card().apply {
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(14)
+        addView(label("启用 MTP 投机解码", 13f, COLOR_TEXT, bold = true))
+        addView(
+            label(
+                "需要模型自带 MTP 头（如 Qwen3.5-4B MTP 版 / 拼好 MTP 的 Huihui-4B）。开启后由 MTP 头一次草拟最多 N 个 token（N 为下方设置），再由主模型单批验证；关闭或模型不支持时走普通解码。当前仅文本回合生效。",
+                10f,
+                COLOR_MUTED,
+            ).apply { setPadding(0, dp(4), 0, dp(8)) },
+        )
+        addView(
+            SwitchCompat(this@buildMtpCard).apply {
+                isChecked = appContainer.settings.mtpEnabled
+                contentDescription = "启用 MTP 投机解码"
+                setOnCheckedChangeListener { _, checked ->
+                    appContainer.settings.mtpEnabled = checked
+                    setStatus(
+                        if (checked) "MTP 投机解码已开启，下次加载模型生效（需模型含 MTP 头）" else "MTP 投机解码已关闭",
+                        COLOR_PRIMARY,
+                    )
+                }
+            },
+        )
+        addView(
+            label("每轮草拟 token 数", 13f, COLOR_TEXT, bold = true).apply {
+                setPadding(0, dp(10), 0, dp(2))
+            },
+        )
+        addView(
+            label(
+                "数值越小越稳，越大在接受率高时越快。默认 3；手机上如果开了 MTP 反而更慢，可以先试 1 或 2。下次加载模型生效。",
+                10f,
+                COLOR_MUTED,
+            ).apply { setPadding(0, 0, 0, dp(2)) },
+        )
+        val currentDraftMax = appContainer.settings.mtpDraftMax
+        addView(
+            RadioGroup(this@buildMtpCard).apply {
+                orientation = LinearLayout.HORIZONTAL
+                contentDescription = "每轮草拟 token 数"
+                for (n in listOf(1, 2, 3)) {
+                    addView(
+                        RadioButton(this@buildMtpCard).apply {
+                            id = View.generateViewId()
+                            text = n.toString()
+                            textSize = 13f
+                            setTextColor(COLOR_TEXT)
+                            isChecked = n == currentDraftMax
+                            contentDescription = "每轮草拟 $n 个 token"
+                            setOnCheckedChangeListener { _, checked ->
+                                if (!checked) return@setOnCheckedChangeListener
+                                appContainer.settings.mtpDraftMax = n
+                                setStatus("每轮草拟 token 数：$n，下次加载模型生效", COLOR_PRIMARY)
+                            }
+                        },
+                    )
+                }
+            },
+        )
+        addView(
+            label("MTP 统计：暂无（加载模型并对话后显示）", 10f, COLOR_MUTED).apply {
+                id = MTP_STATS_VIEW_ID
+                setPadding(0, dp(10), 0, 0)
+            },
+        )
+    }
+
     private fun Context.toolSwitchRow(
         title: String,
         subtitle: String,
@@ -737,5 +863,9 @@ class SettingsFragment : Fragment() {
             status.text = message
             status.setTextColor(color)
         }
+    }
+
+    private companion object {
+        private val MTP_STATS_VIEW_ID = View.generateViewId()
     }
 }

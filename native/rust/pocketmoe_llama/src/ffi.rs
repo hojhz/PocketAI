@@ -196,6 +196,16 @@ pub struct llama_context_params {
     pub ctx_other: *mut llama_context,
 }
 
+/// A non-owning view of one or more contiguous embedding rows; mirrors
+/// `struct llama_embd` from llama.h.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct llama_embd {
+    pub data: *const f32,
+    pub n_rows: usize,
+    pub n_embd: usize,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct llama_sampler_chain_params {
@@ -397,6 +407,11 @@ extern "C" {
 
     pub fn llama_n_ctx(ctx: *const llama_context) -> u32;
     pub fn llama_n_batch(ctx: *const llama_context) -> u32;
+    pub fn llama_model_n_layer_nextn(model: *const llama_model) -> i32;
+    pub fn llama_model_n_embd_nextn(model: *const llama_model) -> i32;
+    pub fn llama_set_embeddings_nextn(ctx: *mut llama_context, value: bool, masked: bool);
+    pub fn llama_get_embeddings_nextn_ith(ctx: *mut llama_context, i: i32) -> *mut f32;
+    pub fn llama_get_logits_ith(ctx: *mut llama_context, i: i32) -> *mut f32;
     pub fn llama_tokenize(
         vocab: *const llama_vocab,
         text: *const c_char,
@@ -433,6 +448,12 @@ extern "C" {
         idx: i32,
         value: bool,
     ) -> bool;
+    pub fn llama_batch_ext_set_embd_state(
+        batch: *mut llama_batch_ext,
+        idx: i32,
+        embd: llama_embd,
+    ) -> bool;
+    pub fn llama_batch_ext_clear(batch: *mut llama_batch_ext);
     pub fn llama_batch_ext_free(batch: *mut llama_batch_ext);
     pub fn llama_process(
         ctx: *mut llama_context,

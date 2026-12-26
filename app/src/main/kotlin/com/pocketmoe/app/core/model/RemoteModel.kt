@@ -103,6 +103,28 @@ object RemoteModelCatalog {
         ),
     )
 
+    /**
+     * Optional MTP-enabled Qwen3.5 variants (experimental). They keep the
+     * same tokenizer and can be paired with the "MTP 投机解码" switch.
+     */
+    val mtpModels: List<RemoteModel> = listOf(
+        RemoteModel(
+            id = "qwen35-4b-mtp-q4km",
+            displayName = "Qwen3.5-4B MTP Q4_K_M",
+            description = "带 MTP 头的 Qwen3.5-4B（unsloth MTP GGUF）；在「设置 → 投机解码」开启后可用。含视觉投影。",
+            quantization = "Q4_K_M",
+            sizeBytes = 2834975040L,
+            url = "$HF/unsloth/Qwen3.5-4B-MTP-GGUF/resolve/86835bf9949e4d14d6860f7910b1340ad4f271a9/Qwen3.5-4B-Q4_K_M.gguf",
+            license = "Apache-2.0（以模型卡为准）",
+            sha256 = "3874209241c9a397e2f62cd3f70f80fd2dfbf0dfccb6838416bdb48a714e8630",
+            mmprojFileName = "mmproj-F16.gguf",
+            mmprojUrl = "$HF/unsloth/Qwen3.5-4B-MTP-GGUF/resolve/86835bf9949e4d14d6860f7910b1340ad4f271a9/mmproj-F16.gguf",
+            mmprojSizeBytes = 672423488L,
+            mmprojSha256 = "d63b1a847fe9cd52e8e1525008cd33703821299f5a9eae40b2865426208767e7",
+            experimental = true,
+        ),
+    )
+
     private const val HUIHUI_08B = "mradermacher/Huihui-Qwen3.5-0.8B-abliterated-GGUF"
     private const val HUIHUI_4B = "mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF"
     private const val HUIHUI_9B = "mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF"
@@ -158,7 +180,9 @@ object RemoteModelCatalog {
     )
 
     fun find(id: String): RemoteModel? =
-        models.firstOrNull { it.id == id } ?: uncensoredModels.firstOrNull { it.id == id }
+        models.firstOrNull { it.id == id }
+            ?: uncensoredModels.firstOrNull { it.id == id }
+            ?: mtpModels.firstOrNull { it.id == id }
 }
 
 object RemoteModelUrls {

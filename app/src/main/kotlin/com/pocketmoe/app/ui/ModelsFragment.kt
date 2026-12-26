@@ -207,6 +207,12 @@ class ModelsFragment : Fragment() {
         RemoteModelCatalog.models.forEach { remote ->
             onlineHost.addView(ctx.buildRemoteModelCard(remote, manager))
         }
+        if (RemoteModelCatalog.mtpModels.isNotEmpty()) {
+            onlineHost.addView(ctx.sectionHeader("MTP 模型", "EXPERIMENTAL"))
+            RemoteModelCatalog.mtpModels.forEach { remote ->
+                onlineHost.addView(ctx.buildRemoteModelCard(remote, manager))
+            }
+        }
         onlineHost.addView(ctx.buildCustomLinkCard(manager))
         voiceBinding = null
         onlineHost.addView(ctx.buildVoiceModelCard(ctx.appContainer.voiceModelDownloadManager))
@@ -621,7 +627,7 @@ class ModelsFragment : Fragment() {
     private fun applyDownloadState(state: ModelDownloadState) {
         if (!isAdded) return
         val manager = requireContext().appContainer.modelDownloadManager
-        RemoteModelCatalog.models.forEach { base ->
+        (RemoteModelCatalog.models + RemoteModelCatalog.mtpModels).forEach { base ->
             val binding = downloadBindings[base.id] ?: return@forEach
             bindDownloadCard(binding, effectiveRemote(base), state, manager)
         }

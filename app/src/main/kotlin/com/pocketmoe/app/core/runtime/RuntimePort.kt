@@ -42,6 +42,10 @@ data class LoadConfig(
     val mmProjPath: String? = null,
     val promptCachePath: String? = null,
     val excludeBackends: Set<RuntimeBackend> = emptySet(),
+    /** Enable experimental MTP speculative decoding when the model has nextn layers. */
+    val mtpEnabled: Boolean = false,
+    /** Max draft tokens per MTP round, clamped to 1..3 by the native layer. */
+    val mtpDraftMax: Int = 3,
 )
 
 /** One packed RGB888 image (3 bytes per pixel, row-major) to send with a prompt. */
@@ -118,6 +122,9 @@ interface RuntimeSession : AutoCloseable {
 
     /** Token count for a formatted prompt; negative means unavailable. */
     fun countTokens(text: String): Int = -1
+
+    /** MTP speculative-decoding counters of the loaded engine; null when unsupported or not loaded. */
+    fun mtpStats(): String? = null
 
     /** Drops the vision projector while keeping the loaded text session. */
     fun dropVisionProjector() {}
