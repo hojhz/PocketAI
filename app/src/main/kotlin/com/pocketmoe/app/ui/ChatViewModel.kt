@@ -837,25 +837,40 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // Knowledge base auto retrieval: blocks are kept in a mutable list so
-            // the prompt builder can drop trailing blocks when the budget is tight.
+            // Knowledge base auto retrieval: unified local + bound remote retrieval with
+            // fused ranking, diagnostics and budget-aware trimming. Blocks are kept in a
+            // mutable list so the prompt builder can drop trailing blocks when the budget is tight.
             val knowledgeBlocks = mutableListOf<Pair<String, String>>()
             var knowledgeDropped = 0
             var knowledgeNotice: String? = null
+            var knowledgeFailure: String? = null
             val knowledgeBaseId = currentKnowledgeBaseId
             if (
                 knowledgeBaseId != null &&
                 ToolRegistry.KNOWLEDGE_SEARCH in enabledTools &&
                 query != null
             ) {
-                val hits = withContext(Dispatchers.IO) {
-                    runCatching {
-                        app.knowledgeStore.searchMany(listOf(knowledgeBaseId), query, topK = 4)
-                    }.getOrNull()
+                emit(ChatEvent.Status(turn.epoch, "正在检索知识库…"))
+                val outcome = withTimeoutOrNull(KNOWLEDGE_AUTO_TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            app.knowledgeRetriever.retrieve(
+                                baseIds = listOf(knowledgeBaseId),
+                                query = query,
+                                topK = MAX_KNOWLEDGE_CHUNKS,
+                            )
+                        }.getOrNull()
+                    }
                 }
                 currentCoroutineContext().ensureActive()
-                if (hits.isNullOrEmpty()) {
-                    knowledgeNotice = "知识库未检索到相关片段"
+                val hits = outcome?.hits.orEmpty()
+                knowledgeFailure = outcome?.diagnostics?.failureNotice()
+                if (hits.isEmpty()) {
+                    knowledgeNotice = when {
+                        outcome == null -> "知识库检索超时或失败"
+                        knowledgeFailure != null -> "知识库未检索到相关片段（$knowledgeFailure）"
+                        else -> "知识库未检索到相关片段"
+                    }.take(220)
                 } else {
                     val budgetChars = when {
                         contextSize >= 8192 -> 3200
@@ -865,7 +880,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     var usedChars = 0
                     hits.take(MAX_KNOWLEDGE_CHUNKS).forEach { hit ->
                         val text = hit.text.replace(Regex("\\s+"), " ").trim()
-                        val citation = "《${hit.documentName}》· 第 ${hit.chunkIndex + 1} 块"
+                        val citation = knowledgeCitation(hit)
                         val block = "【知识库 ${knowledgeBlocks.size + 1}】$citation\n$text"
                         if (usedChars + block.length <= budgetChars || knowledgeBlocks.isEmpty()) {
                             knowledgeBlocks.add(block to citation)
@@ -880,7 +895,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         "知识库引用超出上下文预算，已保留 ${knowledgeBlocks.size} 条（$knowledgeDropped 条未注入）"
                     } else {
                         "知识库引用 ${knowledgeBlocks.size} 条"
-                    }
+                    } + knowledgeInjectedSuffix(knowledgeBlocks, knowledgeFailure)
                 }
             }
 
@@ -1019,14 +1034,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         knowledgeNotice
                     } else if (knowledgeBlocks.isEmpty()) {
                         if (knowledgeDropped > 0) {
-                            "上下文预算不足，未能注入知识库引用"
+                            "上下文预算不足，未能注入知识库引用" + knowledgeFailureSuffix(knowledgeFailure)
                         } else {
                             knowledgeNotice
                         }
                     } else if (knowledgeDropped > 0) {
-                        "知识库引用超出上下文预算，已保留 ${knowledgeBlocks.size} 条（$knowledgeDropped 条未注入）"
+                        "知识库引用超出上下文预算，已保留 ${knowledgeBlocks.size} 条（$knowledgeDropped 条未注入）" +
+                            knowledgeInjectedSuffix(knowledgeBlocks, knowledgeFailure)
                     } else {
-                        "知识库引用 ${knowledgeBlocks.size} 条"
+                        "知识库引用 ${knowledgeBlocks.size} 条" +
+                            knowledgeInjectedSuffix(knowledgeBlocks, knowledgeFailure)
                     }
                     toolNotice = if (toolRoundsUsed > 0) "工具调用 $toolRoundsUsed 次" else null
                     turn.contextNotice = buildList {
@@ -1377,24 +1394,57 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val q = queryText.trim()
         if (q.isEmpty()) return ToolOutcome.Fail("检索内容为空")
         val baseId = currentKnowledgeBaseId ?: return ToolOutcome.Fail("当前会话未选择知识库")
-        val hits = withTimeoutOrNull(TOOL_KNOWLEDGE_TIMEOUT_MS) {
+        val outcome = withTimeoutOrNull(TOOL_KNOWLEDGE_TIMEOUT_MS) {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    app.knowledgeStore.searchMany(listOf(baseId), q, topK = MAX_KNOWLEDGE_CHUNKS)
+                    app.knowledgeRetriever.retrieve(
+                        baseIds = listOf(baseId),
+                        query = q,
+                        topK = MAX_KNOWLEDGE_CHUNKS,
+                    )
                 }.getOrNull()
             }
         } ?: return ToolOutcome.Fail("知识库检索超时")
-        if (hits.isEmpty()) return ToolOutcome.Fail("知识库中没有找到相关内容")
+        val hits = outcome.hits
+        val failure = outcome.diagnostics.failureNotice()
+        if (hits.isEmpty()) {
+            return ToolOutcome.Fail(
+                failure?.let { "知识库中没有找到相关内容（$it）" } ?: "知识库中没有找到相关内容",
+            )
+        }
         val text = buildString {
             hits.forEachIndexed { index, hit: RetrievalHit ->
                 if (index > 0) append("\n\n")
-                append("【知识库 ${index + 1}】《${hit.documentName}》· 第 ${hit.chunkIndex + 1} 块\n")
+                val citation = knowledgeCitation(hit)
+                append("【知识库 ${index + 1}】$citation\n")
                 append(hit.text.replace(Regex("\\s+"), " ").take(700))
-                addCitation(turn, "《${hit.documentName}》· 第 ${hit.chunkIndex + 1} 块")
+                addCitation(turn, citation)
             }
+            failure?.let { append("\n\n提示：部分远程知识库检索失败（").append(it).append("）") }
         }
         return ToolOutcome.Ok(text)
     }
+
+    /** 引用标签：本地命中保持原格式；远程命中附加来源连接与远程库名。 */
+    private fun knowledgeCitation(hit: RetrievalHit): String {
+        val base = "《${hit.documentName}》· 第 ${hit.chunkIndex + 1} 块"
+        return if (hit.source == "local" || hit.sourceLabel.isBlank()) {
+            base
+        } else {
+            "《${hit.documentName}》· ${hit.sourceLabel}（远程）· 第 ${hit.chunkIndex + 1} 块"
+        }
+    }
+
+    private fun knowledgeInjectedSuffix(blocks: List<Pair<String, String>>, failure: String?): String {
+        val remote = blocks.count { it.second.contains("（远程）") }
+        return buildString {
+            if (remote > 0) append("，其中远程 $remote 条")
+            if (failure != null) append(" · 部分远程源失败：").append(failure)
+        }.take(160)
+    }
+
+    private fun knowledgeFailureSuffix(failure: String?): String =
+        failure?.let { " · 部分远程源失败：$it" }?.take(160).orEmpty()
 
     fun stopGeneration() {
         val currentJob = job ?: return
@@ -1791,5 +1841,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private const val MAX_TOOL_RESULT_CHARS = 1600
         private const val TOOL_SEARCH_TIMEOUT_MS = 15_000L
         private const val TOOL_KNOWLEDGE_TIMEOUT_MS = 8_000L
+        private const val KNOWLEDGE_AUTO_TIMEOUT_MS = 12_000L
     }
 }

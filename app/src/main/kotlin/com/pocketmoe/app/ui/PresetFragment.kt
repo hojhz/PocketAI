@@ -1,7 +1,9 @@
 package com.pocketmoe.app.ui
 
 import android.content.Context
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.text.InputType
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -12,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
 import androidx.fragment.app.Fragment
@@ -19,18 +22,25 @@ import androidx.lifecycle.lifecycleScope
 import com.pocketmoe.app.appContainer
 import com.pocketmoe.app.core.presets.AssistantPreset
 import com.pocketmoe.app.core.presets.AssistantPresets
+import com.pocketmoe.app.core.presets.SkillImporter
 import com.pocketmoe.app.core.presets.ToolNames
 import com.pocketmoe.app.core.tools.ToolRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 
 /** Built-in and custom assistant presets (prompt templates + recommended parameters). */
 class PresetFragment : Fragment() {
     private lateinit var listHost: LinearLayout
     private lateinit var status: TextView
     private var loadJob: Job? = null
+    private var pendingStatus: Pair<String, Int>? = null
+    private val importPicker = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris -> if (uris.isNotEmpty()) importSkillUris(uris) }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val ctx = requireContext()
@@ -66,18 +76,40 @@ class PresetFragment : Fragment() {
             ).apply { bottomMargin = ctx.dp(10) }
         }
         root.addView(status)
+        val actionRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val newButton = ctx.label("＋ 新建预设", 12f, android.graphics.Color.WHITE, bold = true).apply {
             background = ctx.roundedDrawable(COLOR_PRIMARY, 100f)
             setPadding(ctx.dp(14), ctx.dp(9), ctx.dp(14), ctx.dp(9))
             isClickable = true
             isFocusable = true
             setOnClickListener { editPreset(null) }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = ctx.dp(8) }
         }
-        root.addView(newButton)
+        actionRow.addView(newButton)
+        val importButton = ctx.label("导入预设", 12f, COLOR_PRIMARY_DARK, bold = true).apply {
+            background = ctx.roundedDrawable(COLOR_PRIMARY_SOFT, 100f)
+            setPadding(ctx.dp(14), ctx.dp(9), ctx.dp(14), ctx.dp(9))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { importPicker.launch(arrayOf("*/*")) }
+        }
+        actionRow.addView(importButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { leftMargin = ctx.dp(8) })
+        root.addView(actionRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = ctx.dp(6) })
+        root.addView(
+            ctx.label(
+                "导入提示词型 skill：SKILL.md / .md / .txt（可选 YAML frontmatter），或包含 SKILL.md 的 ZIP 技能包；只导入提示词与推荐参数，不执行脚本。",
+                10.5f,
+                COLOR_MUTED,
+            ).apply { setPadding(0, 0, 0, ctx.dp(8)) },
+        )
         listHost = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         root.addView(listHost)
         return scroll
@@ -107,6 +139,11 @@ class PresetFragment : Fragment() {
             presets.size,
         )
         status.setTextColor(COLOR_MUTED)
+        pendingStatus?.let { (text, color) ->
+            status.text = text
+            status.setTextColor(color)
+            pendingStatus = null
+        }
         for (preset in presets) {
             val card = ctx.card().apply {
                 setPadding(ctx.dp(13), ctx.dp(11), ctx.dp(13), ctx.dp(10))
@@ -351,6 +388,101 @@ class PresetFragment : Fragment() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    // --------------------------------------------------------- skill import
+
+    private fun importSkillUris(uris: List<Uri>) {
+        val ctx = context ?: return
+        setStatus("正在读取并导入 skill…", COLOR_MUTED)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val imported = ArrayList<String>()
+                val failures = ArrayList<String>()
+                val existingNames = runCatching {
+                    ctx.appContainer.presetStore.list().map { it.name }
+                }.getOrDefault(emptyList()).toMutableList()
+                for (uri in uris) {
+                    val displayName = queryDisplayName(ctx, uri)
+                        ?: uri.lastPathSegment?.substringAfterLast('/') ?: "skill.md"
+                    try {
+                        val bytes = readBytesLimited(ctx, uri, SkillImporter.MAX_INPUT_BYTES)
+                        val parsed = SkillImporter.import(displayName, bytes)
+                        for (candidate in parsed.presets) {
+                            val uniqueName = SkillImporter.uniqueName(candidate.name, existingNames)
+                            val saved = ctx.appContainer.presetStore.save(
+                                candidate.copy(id = UUID.randomUUID().toString(), name = uniqueName),
+                            )
+                            if (saved) {
+                                imported.add(uniqueName)
+                                existingNames.add(uniqueName)
+                            } else {
+                                failures.add("$displayName（保存失败，请检查名称/提示词长度）")
+                            }
+                        }
+                        for (skip in parsed.skipped) failures.add("$displayName：$skip")
+                    } catch (t: Throwable) {
+                        failures.add("$displayName：${t.message ?: t.javaClass.simpleName}")
+                    }
+                }
+                imported to failures
+            }
+            if (!isAdded || view == null) return@launch
+            val (imported, failures) = result
+            pendingStatus = when {
+                imported.isEmpty() -> {
+                    "导入失败：${failures.joinToString("；").ifBlank { "没有可导入的 skill" }}"
+                        .take(220) to COLOR_ERROR
+                }
+                failures.isEmpty() -> {
+                    "已导入 ${imported.size} 个预设：${imported.joinToString("、")}"
+                        .take(160) to COLOR_PRIMARY
+                }
+                else -> {
+                    (
+                        "已导入 ${imported.size} 个（${imported.joinToString("、").take(60)}）；" +
+                            "跳过 ${failures.size} 项：${failures.joinToString("；").take(90)}"
+                        ).take(200) to COLOR_WARN
+                }
+            }
+            refresh()
+        }
+    }
+
+    private fun readBytesLimited(ctx: Context, uri: Uri, limit: Int): ByteArray {
+        val input = ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("无法打开所选文件")
+        input.use { source ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = source.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > limit) throw IllegalArgumentException("文件超过 ${limit / 1024} KB 上限")
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
+    }
+
+    private fun queryDisplayName(ctx: Context, uri: Uri): String? = try {
+        ctx.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && !cursor.isNull(index)) cursor.getString(index) else null
+            } else {
+                null
+            }
+        }
+    } catch (_: Throwable) {
+        null
     }
 
     private fun setStatus(text: String, color: Int) {

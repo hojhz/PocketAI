@@ -46,6 +46,10 @@ data class RetrievalHit(
     val chunkIndex: Int,
     val text: String,
     val score: Double,
+    /** 来源：`local` 为本地知识库，其余为远程提供方 id（dify / fastgpt / ragflow / generic）。 */
+    val source: String = "local",
+    /** 来源显示名：本地命中为空；远程命中为「连接名·远程库名」。 */
+    val sourceLabel: String = "",
 )
 
 /**
@@ -62,6 +66,18 @@ class KnowledgeStore(context: Context) {
     private val docsDir = File(rootDir, "files")
     private val dbFile = File(rootDir, "knowledge.db")
     private var helper: KnowledgeDbHelper = KnowledgeDbHelper(appContext, dbFile.absolutePath)
+
+    /**
+     * 本地知识库数据版本：建库/删库/重命名/增删改文档/重建索引/备份替换合并后递增，
+     * 供 [UnifiedKnowledgeRetriever] 的查询缓存判断是否失效。
+     */
+    @Volatile
+    var revision: Long = 0L
+        private set
+
+    private fun bumpRevision() {
+        revision += 1
+    }
 
     init {
         runCatching { rootDir.mkdirs() }
@@ -91,6 +107,7 @@ class KnowledgeStore(context: Context) {
             put("updatedAt", now)
         }
         db().insertOrThrow("bases", null, values)
+        bumpRevision()
         return KnowledgeBase(id, normalized, now, now)
     }
 
@@ -105,7 +122,9 @@ class KnowledgeStore(context: Context) {
                 put("name", normalized)
                 put("updatedAt", System.currentTimeMillis())
             }
-            db().update("bases", values, "id = ?", arrayOf(id)) > 0
+            val updated = db().update("bases", values, "id = ?", arrayOf(id)) > 0
+            if (updated) bumpRevision()
+            updated
         } catch (_: Throwable) {
             false
         }
@@ -132,6 +151,7 @@ class KnowledgeStore(context: Context) {
             return false
         }
         if (isSafeId(id)) deleteRecursively(File(docsDir, id))
+        if (removed) bumpRevision()
         return removed
     }
 
@@ -244,6 +264,7 @@ class KnowledgeStore(context: Context) {
             if (t is KnowledgeException) throw t
             throw KnowledgeException("写入知识库失败：${t.message ?: t.javaClass.simpleName}")
         }
+        bumpRevision()
         return document
     }
 
@@ -281,6 +302,7 @@ class KnowledgeStore(context: Context) {
                 val file = resolveOriginal(path)
                 if (file != null && isWithinRoot(file)) runCatching { file.delete() }
             }
+            bumpRevision()
             return true
         } catch (_: Throwable) {
             return false
@@ -346,6 +368,7 @@ class KnowledgeStore(context: Context) {
         } catch (_: Throwable) {
             return 0
         }
+        bumpRevision()
         return rebuilds.size
     }
 
@@ -355,16 +378,47 @@ class KnowledgeStore(context: Context) {
     @Synchronized
     fun search(baseId: String?, query: String, topK: Int = 4): List<RetrievalHit> {
         val filter = if (baseId == null) null else listOf(baseId)
-        return searchInternal(filter, query, topK, candidateLimit = topK * 4)
+        return searchManyTuned(filter, query, topK, RetrievalTuning.DEFAULT)
     }
 
     /** 在多个库中合并检索 Top-K。 */
     @Synchronized
     fun searchMany(baseIds: Collection<String>, query: String, topK: Int = 4): List<RetrievalHit> {
-        val ids = baseIds.filter { it.isNotEmpty() }.distinct()
-        if (ids.isEmpty()) return emptyList()
-        val limit = minOf(topK.toLong() * 4L * ids.size, 4096L).toInt().coerceAtLeast(topK * 4)
-        return searchInternal(ids, query, topK, candidateLimit = limit)
+        return searchManyTuned(baseIds, query, topK, RetrievalTuning.DEFAULT)
+    }
+
+    /**
+     * 调优后的本地检索：按原查询 + 改写查询扩召回候选（FTS + LIKE 回退），再用覆盖率、
+     * 词频饱和、短语命中、文档名覆盖与长度惩罚重排，最后按 [RetrievalTuning.enableDiversity]
+     * 做 MMR 多样性选择并过滤低于 [RetrievalTuning.minScore] 的结果。
+     *
+     * @param baseIds null 表示全部本地库；空集合返回空。
+     */
+    @Synchronized
+    fun searchManyTuned(
+        baseIds: Collection<String>?,
+        query: String,
+        topK: Int = 4,
+        tuning: RetrievalTuning = RetrievalTuning.DEFAULT,
+    ): List<RetrievalHit> {
+        val t = tuning.sanitized()
+        val effectiveTopK = topK.coerceIn(1, 50)
+        val ids = baseIds?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()
+        if (baseIds != null && ids.isNullOrEmpty()) return emptyList()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val variants = if (t.enableQueryRewrite) {
+            QueryRewriter.variants(trimmed)
+        } else {
+            listOf(QueryRewriter.normalize(trimmed).ifBlank { trimmed })
+        }
+        val usableVariants = variants.filter { KnowledgeIndex.tokens(it).isNotEmpty() }
+        if (usableVariants.isEmpty()) return emptyList()
+        val limit = minOf(
+            effectiveTopK.toLong() * t.candidateMultiplier * (ids?.size ?: 1),
+            4096L,
+        ).toInt().coerceAtLeast(effectiveTopK * t.candidateMultiplier)
+        return searchInternal(ids, usableVariants, effectiveTopK, candidateLimit = limit, tuning = t)
     }
 
     @Synchronized
@@ -440,6 +494,7 @@ class KnowledgeStore(context: Context) {
             helper = KnowledgeDbHelper(appContext, dbFile.absolutePath)
             helper.writableDatabase
             runCatching { backup.delete() }
+            bumpRevision()
             return true
         } catch (_: Throwable) {
             closeHelper()
@@ -615,6 +670,7 @@ class KnowledgeStore(context: Context) {
             } finally {
                 database.endTransaction()
             }
+            if (merged > 0) bumpRevision()
             return merged
         } catch (_: Throwable) {
             return 0
@@ -739,56 +795,52 @@ class KnowledgeStore(context: Context) {
 
     private fun searchInternal(
         baseIds: List<String>?,
-        query: String,
+        queryVariants: List<String>,
         topK: Int,
         candidateLimit: Int,
+        tuning: RetrievalTuning,
     ): List<RetrievalHit> {
-        val trimmed = query.trim()
-        if (topK <= 0 || candidateLimit <= 0 || trimmed.isEmpty()) return emptyList()
-        if (KnowledgeIndex.tokens(trimmed).isEmpty()) return emptyList()
+        if (topK <= 0 || candidateLimit <= 0 || queryVariants.isEmpty()) return emptyList()
         val database = db()
         val limit = candidateLimit.coerceAtLeast(topK)
         val candidates = LinkedHashMap<Long, Candidate>()
 
-        val match = KnowledgeIndex.ftsQuery(trimmed)
-        if (match.isNotEmpty()) {
-            val rows = try {
-                queryFts(database, match, baseIds, limit, useBm25 = true)
-            } catch (_: Throwable) {
-                // FTS4 在部分 SQLite 构建中没有 bm25()，退回不带排序函数的 FTS 查询。
-                try {
-                    queryFts(database, match, baseIds, limit, useBm25 = false)
+        for (variant in queryVariants) {
+            val match = KnowledgeIndex.ftsQuery(variant)
+            if (match.isNotEmpty()) {
+                val rows = try {
+                    queryFts(database, match, baseIds, limit, useBm25 = true)
+                } catch (_: Throwable) {
+                    // FTS4 在部分 SQLite 构建中没有 bm25()，退回不带排序函数的 FTS 查询。
+                    try {
+                        queryFts(database, match, baseIds, limit, useBm25 = false)
+                    } catch (_: Throwable) {
+                        emptyList()
+                    }
+                }
+                for (row in rows) candidates.putIfAbsent(row.chunkId, row)
+            }
+            // FTS 不可用或候选过少：LIKE 回退补充（单字符查询也依赖这里）。
+            if (candidates.size < limit) {
+                val rows = try {
+                    queryLike(database, variant, baseIds, limit)
                 } catch (_: Throwable) {
                     emptyList()
                 }
+                for (row in rows) candidates.putIfAbsent(row.chunkId, row)
             }
-            for (row in rows) candidates.putIfAbsent(row.chunkId, row)
-        }
-        // FTS 不可用或候选过少：LIKE 回退补充（单字符查询也依赖这里）。
-        if (candidates.size < limit) {
-            val rows = try {
-                queryLike(database, trimmed, baseIds, limit)
-            } catch (_: Throwable) {
-                emptyList()
-            }
-            for (row in rows) candidates.putIfAbsent(row.chunkId, row)
         }
 
-        val scored = ArrayList<Pair<Candidate, Double>>()
+        val scoredHits = ArrayList<RetrievalHit>()
         for (candidate in candidates.values) {
-            val value = KnowledgeIndex.score(trimmed, candidate.text)
-            if (value > 0.0) scored.add(candidate to value)
-        }
-        return scored
-            .sortedWith(
-                compareByDescending<Pair<Candidate, Double>> { it.second }
-                    .thenBy { it.first.baseId }
-                    .thenBy { it.first.documentId }
-                    .thenBy { it.first.chunkIndex }
-                    .thenBy { it.first.chunkId },
+            val value = RetrievalScorer.scoreVariants(
+                queryVariants,
+                candidate.text,
+                candidate.documentName,
+                tuning,
             )
-            .take(topK)
-            .map { (candidate, value) ->
+            if (value <= 0.0 || value < tuning.minScore) continue
+            scoredHits.add(
                 RetrievalHit(
                     baseId = candidate.baseId,
                     baseName = candidate.baseName,
@@ -797,8 +849,16 @@ class KnowledgeStore(context: Context) {
                     chunkIndex = candidate.chunkIndex,
                     text = candidate.text,
                     score = value,
-                )
-            }
+                ),
+            )
+        }
+        scoredHits.sortWith(
+            compareByDescending<RetrievalHit> { it.score }
+                .thenBy { it.baseId }
+                .thenBy { it.documentId }
+                .thenBy { it.chunkIndex },
+        )
+        return ResultFusion.diversify(scoredHits, topK, tuning)
     }
 
     private fun queryFts(

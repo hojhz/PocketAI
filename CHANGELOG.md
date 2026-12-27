@@ -1,5 +1,15 @@
 # 更新日志
 
+## v0.1.6 — 开发预览（远程知识库、检索调优与提示词型 Skill 导入）
+
+- 远程知识库绑定：知识库页可绑定 Dify / FastGPT / RAGFlow / 通用 HTTP JSON 远程知识库，每个本地库支持多个远程源；支持新增/编辑/删除服务、测试连接、启用/停用、解绑；绑定前先用真实检索请求验证；API Key 仅存本机（AndroidKeyStore AES/GCM 加密，不进入备份），备份包含连接/绑定配置与调优参数
+- 统一检索：自动检索与 `knowledge_search` 工具统一走 `UnifiedKnowledgeRetriever`，本地与远程源并行召回；单源独立超时/失败降级不影响其它源；加权 RRF 融合 + 重复内容合并 + MMR 多样性重排；LRU+TTL 查询缓存（本地库/绑定/调优变更自动失效）
+- 检索调优与测试：知识库详情页新增「检索测试」（逐源命中/耗时/失败原因/融合 Top 结果）与「检索调优」面板（Top K、候选倍数、最低相关性、词频饱和、短语/文档名/长度权重、RRF 常数、本地/远程权重、MMR λ、缓存 TTL、查询改写/多样性开关）；预置默认值来自离线评测：19 条标注查询上 Recall@3 由基线饱和值 1.0 保持不变，全量 MRR `0.9242 → 0.9773`、nDCG@3 `0.9387 → 0.9782`（192 组网格最优与默认一致）
+- 检索召回优化：原查询 + 边界改写查询分别做 FTS（bm25 优先，缺失回退）与 LIKE 补全；评分改为覆盖率 + 词频饱和 + 短语命中奖励 + 文档名覆盖奖励 + 长度惩罚
+- 网络：新增 `network_security_config.xml` 允许用户显式配置的 `http://` 局域网远程知识库端点（修复 `Cleartext HTTP traffic to <host> not permitted`）；HTTPS 仍走正常 TLS 校验；文档与连接弹窗提示 HTTP 为明文传输、建议仅在可信局域网使用
+- 预设助手：顶部「＋ 新建预设」旁新增「导入预设」按钮，支持导入别人做好的提示词型 Skill：`SKILL.md` / `.md` / `.markdown` / `.txt`（可选 YAML frontmatter：`name`、`description`、`temperature`、`max_tokens`、`default_tools` 等）或包含 `SKILL.md` 的 `.zip`（可一次导入多个，无 `SKILL.md` 且仅一个文本文件时回退）；同名自动追加序号、不覆盖已有预设；仅导入提示词与推荐参数，不执行脚本、不读取 references；超过 4000 字拒绝导入并提示
+- 版本号升级：`versionName 0.1.6`、`versionCode 7`
+
 ## v0.1.5 — 开发预览（MTP 草稿长度可调与自动回退）
 
 - MTP 草稿长度可在设置页调整：「每轮草拟 token 数」可选 1 / 2 / 3（默认 3，设置键 `mtp_draft_max`，随备份导出/恢复），下次加载模型生效。手机上开启 MTP 反而更慢时可先尝试 1 或 2

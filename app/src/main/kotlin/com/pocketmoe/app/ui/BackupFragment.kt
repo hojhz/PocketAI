@@ -83,8 +83,8 @@ class BackupFragment : Fragment() {
             addView(ctx.label("备份包内容（ZIP + manifest.json）", 13.5f, COLOR_TEXT, bold = true))
             addView(
                 ctx.label(
-                    "包含：设置、会话与当前选择、预设助手、知识库元数据与索引、知识库原文（可选）、对话附件（可选）。\n" +
-                        "不包含：GGUF / 语音模型权重、语音参考 WAV、日志、APK、签名材料。\n" +
+                    "包含：设置、会话与当前选择、预设助手、知识库元数据与索引、知识库原文（可选）、远程知识库连接/绑定配置（不含 API Key）、检索调优参数、对话附件（可选）。\n" +
+                        "不包含：GGUF / 语音模型权重、语音参考 WAV、远程知识库 API Key、日志、APK、签名材料。\n" +
                         "导入前会完整校验 ZIP（路径穿越、条目数量、解压大小、SHA-256），恢复前自动做本机回滚备份。",
                     11.5f,
                     COLOR_MUTED,

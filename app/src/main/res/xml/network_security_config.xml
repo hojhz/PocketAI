@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    User-configured remote knowledge bases are often self-hosted on a LAN over plain HTTP
+    (for example http://192.168.5.2). Android blocks cleartext traffic by default for
+    targetSdk 28+, which surfaces as "Cleartext HTTP traffic to <host> not permitted".
+    Keep system trust anchors and allow cleartext so the explicit http:// endpoints typed by
+    the user work; HTTPS endpoints continue to use the normal TLS validation path.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -5,6 +5,8 @@ import com.pocketmoe.app.core.data.ConversationStore
 import com.pocketmoe.app.core.data.PresetStore
 import com.pocketmoe.app.core.data.SettingsStore
 import com.pocketmoe.app.core.rag.KnowledgeStore
+import com.pocketmoe.app.core.rag.RemoteKnowledgeStore
+import com.pocketmoe.app.core.rag.RetrievalTuningStore
 import com.pocketmoe.app.core.util.MiniJson
 import org.json.JSONArray
 import org.json.JSONObject
@@ -104,6 +106,8 @@ class BackupManager(
     private val conversationStore: ConversationStore,
     private val presetStore: PresetStore,
     private val knowledgeStore: KnowledgeStore,
+    private val remoteKnowledgeStore: RemoteKnowledgeStore? = null,
+    private val retrievalTuningStore: RetrievalTuningStore? = null,
 ) {
     private val appContext: Context = context.applicationContext ?: context
     private val filesDir: File get() = appContext.filesDir
@@ -161,6 +165,12 @@ class BackupManager(
             if (exportedDb != null && exportedDb.isFile) {
                 copyFile(exportedDb, File(dataDir, "knowledge/knowledge.db"))
             }
+            // 远程知识库连接/绑定配置与检索调优参数（不含 API Key 密钥文件）。
+            copyIfExists(File(knowledgeDir, "remote.json"), File(dataDir, "knowledge/remote.json"))
+            copyIfExists(
+                File(knowledgeDir, "retrieval-tuning.json"),
+                File(dataDir, "knowledge/retrieval-tuning.json"),
+            )
             if (options.includeKnowledgeOriginals && knowledgeFilesDir.isDirectory) {
                 copyTree(
                     source = knowledgeFilesDir,
@@ -425,6 +435,26 @@ class BackupManager(
             knowledgeFilesDir.deleteRecursively()
         }
 
+        // 4b) 远程知识库配置与检索调优参数：REPLACE 覆盖；MERGE 保留现有，缺失时补入；
+        // 回滚包缺少时删除导入期间新增的文件。API Key 密钥文件从不导出，也不在此处改动。
+        val backupRemote = File(backupKnowledge, "remote.json")
+        val backupTuning = File(backupKnowledge, "retrieval-tuning.json")
+        val remoteConfigFile = File(knowledgeDir, "remote.json")
+        val tuningConfigFile = File(knowledgeDir, "retrieval-tuning.json")
+        fun restoreConfig(source: File, target: File) {
+            if (source.isFile) {
+                if (mode == ImportMode.REPLACE || !target.isFile) {
+                    atomicWrite(target, source.readBytes())
+                }
+            } else if (rollback) {
+                target.delete()
+            }
+        }
+        restoreConfig(backupRemote, remoteConfigFile)
+        restoreConfig(backupTuning, tuningConfigFile)
+        remoteKnowledgeStore?.reload()
+        retrievalTuningStore?.reload()
+
         // 5) 对话附件（cacheDir/attachments），按文件名覆盖复制。
         val backupAttachments = File(dataDir, "attachments")
         if (backupAttachments.isDirectory) {
@@ -534,6 +564,10 @@ class BackupManager(
         val filesDirInBackup = File(knowledgeDirInBackup, "files")
         val hasKnowledge = db.isFile
         var knowledgeSize = if (hasKnowledge) db.length() else 0L
+        for (name in listOf("remote.json", "retrieval-tuning.json")) {
+            val configFile = File(knowledgeDirInBackup, name)
+            if (configFile.isFile) knowledgeSize += configFile.length()
+        }
         var originals = 0
         if (filesDirInBackup.isDirectory) {
             filesDirInBackup.walkTopDown().forEach { file ->

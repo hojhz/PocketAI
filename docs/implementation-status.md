@@ -1,7 +1,7 @@
 # PocketMoE 实现状态
 
-状态日期：2026-12-25。对应蓝图《PocketMoE 12G：开源端侧 AI 应用蓝图》的 v0.1 范围，
-当前版本 0.1.4（versionCode 5）。
+状态日期：2026-12-27。对应蓝图《PocketMoE 12G：开源端侧 AI 应用蓝图》的 v0.1 范围，
+当前版本 0.1.6（versionCode 7）。
 
 ## 已落地的代码
 
@@ -41,3 +41,37 @@
 - JNI 桥为纯 Rust cdylib（native/rust/pocketmoe_llama）；cargo check 0 error / 0 warning。
 - 上述为构建与冒烟验证；10 轮稳定性、完整 PSS/温度/降频基准与正式 Release 门禁不自动通过。
 - 旧单 flavor APK 路径不再作当前产物。
+
+## 2026-12-26 新增（已纳入 v0.1.6）
+
+- 知识库：新增远程知识库绑定（Dify / FastGPT / RAGFlow / 通用 HTTP JSON），每个本地知识库可绑定多个远程源；
+  `UnifiedKnowledgeRetriever` 统一本地与远程检索（并行调用、单源超时/失败降级、加权 RRF + MMR、LRU/TTL 缓存），
+  自动检索与 `knowledge_search` 工具共用；知识库页新增连接/绑定管理、检索测试、检索调优面板。
+- 检索调优：`QueryRewriter` 边界改写扩召回、`RetrievalScorer` 覆盖率/词频饱和/短语/文档名/长度评分、
+  `ResultFusion`、`RetrievalTuningStore`；备份包含 `remote.json` 与 `retrieval-tuning.json`，不含 API Key 密钥文件。
+- 验证：`testCpuDebugUnitTest` 275 项通过（新增 69 项：远程协议 33、检索核心 35、调参实验 1）；
+  `lintCpuDebug` 0 error / 16 warning；主源码编译通过。用户确认后已构建统一 Release APK
+  `dist/PocketAI-0.1.5-release.apk`（arm64-v8a，35,998,924 B，v3 签名，
+  SHA-256 `a3d288bad80cf0359b97e5c603e56978b85419ee7a13797ed5df7770c3a0449c`）；未真机验证。
+  之后补充 `network_security_config.xml` 允许用户配置的 `http://` 远程知识库端点（修复 Android
+  `Cleartext HTTP traffic ... not permitted`）并重新打包。
+
+## 2026-12-27 新增（已纳入 v0.1.6）
+
+- 预设助手：顶部「＋ 新建预设」右侧新增「导入预设」按钮，支持导入别人做好的提示词型 Skill：
+  单个 `.md`/`.markdown`/`.txt`（`SKILL.md`，可选 YAML frontmatter：`name`/`description`/`temperature`/
+  `max_tokens`/`default_tools`）或 `.zip` 技能包（导入其中全部 `SKILL.md`，无 `SKILL.md` 且仅一个文本文件时回退）。
+  仅导入提示词与推荐参数，不执行脚本、不读取 references；重名自动加后缀；超过 4000 字拒绝导入。
+- 新增 `core/presets/SkillImporter.kt`、`SkillImporterTest.kt`（19 项）与 `docs/skill-import.md`；
+  修改 `ui/PresetFragment.kt`（按钮/文件选择/导入摘要）。
+- 验证：`testCpuDebugUnitTest` 全量 294 项通过，0 失败；未真机验证文件选择器。
+- 评测：小语料 19 条查询上 Recall@3 基线已饱和 1.0，调优后全部查询 MRR 0.9242→0.9773、nDCG@3 0.9387→0.9782；
+  192 组网格最优与默认一致。详见 [remote-knowledge.md](remote-knowledge.md)。
+
+## 0.1.6 发布状态（2026-12-27）
+
+- 版本：`versionName 0.1.6`、`versionCode 7`；`CHANGELOG.md` 已同步。
+- 内容：远程知识库绑定（Dify / FastGPT / RAGFlow / 通用 HTTP JSON）、统一检索与调优、局域网 HTTP 明文端点支持、预设助手导入提示词型 Skill（SKILL.md / ZIP）。
+- 验证：`testCpuDebugUnitTest` 294 项通过，0 失败；`assembleUnifiedRelease` 成功；`zipalign -P 16` 与 `apksigner verify` 通过（v3 签名，证书 SHA-256 `395462bd…0e8e6`）。
+- 发布包：`dist/PocketAI-0.1.6.apk`（arm64-v8a，36,023,500 B，SHA-256 `0d68002eaf841245dfd745ea08a56a6e69d6e59000724c61248823d613154c26`）；GitHub Release `v0.1.6` 上传 `PocketAI-0.1.6.apk` 与 `SHA256SUMS.txt`。
+- 未执行真机回归（远程知识库、文件选择器导入、局域网 HTTP 连接待真机验证）。

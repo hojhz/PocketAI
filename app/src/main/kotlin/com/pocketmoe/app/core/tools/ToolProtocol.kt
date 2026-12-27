@@ -45,7 +45,7 @@ object ToolProtocol {
         ),
         ToolDoc(
             ToolRegistry.KNOWLEDGE_SEARCH,
-            "在当前会话启用的本地知识库中检索相关片段（参数 query 为检索关键词）",
+            "在当前会话启用的知识库（本地文档与已绑定的远程知识库）中检索相关片段（参数 query 为检索关键词或问题）",
             """{"tool":"knowledge_search","arguments":{"query":"..."}}""",
         ),
     )

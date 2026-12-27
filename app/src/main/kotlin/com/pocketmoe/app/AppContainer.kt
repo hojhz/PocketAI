@@ -18,6 +18,10 @@ import com.pocketmoe.app.core.runtime.InferenceSessionManager
 import com.pocketmoe.app.core.runtime.RuntimePort
 import com.pocketmoe.app.core.model.DeviceProfile
 import com.pocketmoe.app.core.rag.KnowledgeStore
+import com.pocketmoe.app.core.rag.RemoteKnowledgeClient
+import com.pocketmoe.app.core.rag.RemoteKnowledgeStore
+import com.pocketmoe.app.core.rag.RetrievalTuningStore
+import com.pocketmoe.app.core.rag.UnifiedKnowledgeRetriever
 import com.pocketmoe.app.core.tts.TtsModelStore
 import com.pocketmoe.app.core.tts.VoiceModelDownloadManager
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +42,18 @@ class AppContainer(context: Context) {
     val conversationStore: ConversationStore = ConversationStore(appContext)
     val presetStore: PresetStore = PresetStore(appContext)
     val knowledgeStore: KnowledgeStore = KnowledgeStore(appContext)
+    /** 远程知识库连接与本地库绑定关系（API Key 单独加密存放，不进备份）。 */
+    val remoteKnowledgeStore: RemoteKnowledgeStore = RemoteKnowledgeStore(appContext)
+    /** 检索调优参数（覆盖率/短语/标题权重、RRF、缓存 TTL 等）。 */
+    val retrievalTuningStore: RetrievalTuningStore = RetrievalTuningStore(appContext)
+    val remoteKnowledgeClient: RemoteKnowledgeClient = RemoteKnowledgeClient()
+    /** 统一检索：本地库 + 绑定的远程库并行召回、融合、多样性重排与缓存。 */
+    val knowledgeRetriever: UnifiedKnowledgeRetriever = UnifiedKnowledgeRetriever(
+        localStore = knowledgeStore,
+        remoteStore = remoteKnowledgeStore,
+        remoteClient = remoteKnowledgeClient,
+        tuningStore = retrievalTuningStore,
+    )
     val attachmentStore: AttachmentStore = AttachmentStore(appContext)
     val backupManager: BackupManager = BackupManager(
         context = appContext,
@@ -46,6 +62,8 @@ class AppContainer(context: Context) {
         conversationStore = conversationStore,
         presetStore = presetStore,
         knowledgeStore = knowledgeStore,
+        remoteKnowledgeStore = remoteKnowledgeStore,
+        retrievalTuningStore = retrievalTuningStore,
     )
     val runtime: RuntimePort = NativeLlamaRuntime()
     val sessionManager: InferenceSessionManager = InferenceSessionManager()
