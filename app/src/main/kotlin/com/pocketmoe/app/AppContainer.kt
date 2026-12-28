@@ -24,6 +24,7 @@ import com.pocketmoe.app.core.rag.RetrievalTuningStore
 import com.pocketmoe.app.core.rag.UnifiedKnowledgeRetriever
 import com.pocketmoe.app.core.tts.TtsModelStore
 import com.pocketmoe.app.core.tts.VoiceModelDownloadManager
+import com.pocketmoe.app.core.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,6 +55,8 @@ class AppContainer(context: Context) {
         remoteClient = remoteKnowledgeClient,
         tuningStore = retrievalTuningStore,
     )
+    /** 应用自更新：检查 GitHub Releases、下载并校验新版 APK。 */
+    val updateManager: UpdateManager = UpdateManager(appContext)
     val attachmentStore: AttachmentStore = AttachmentStore(appContext)
     val backupManager: BackupManager = BackupManager(
         context = appContext,

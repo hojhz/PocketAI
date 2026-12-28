@@ -2,13 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-        INTERNET is used when the user explicitly starts an in-app model download,
-        turns on web search, or binds/calls a remote knowledge base. Inference stays
-        local, and the app has no accounts, telemetry or automatic uploads. Model
+        INTERNET is used for the launch-time GitHub update check, when the user
+        explicitly starts an in-app model download, turns on web search, or binds/calls
+        a remote knowledge base. Inference stays local, and the app has no accounts,
+        telemetry or automatic uploads. Model
         files can still be imported offline through the Storage Access Framework,
         never a storage permission.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 用户确认下载在线更新后，把已校验的 APK 交给系统安装器；系统仍会要求用户授权“安装未知应用”。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".PocketMoeApplication"

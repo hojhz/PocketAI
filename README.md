@@ -1,15 +1,14 @@
 # PocketAI
 
-PocketAI是一个面向小内存 Android 旗舰手机的本地大模型运行时：推理完全在设备本地运行，模型既可离线导入，也可由用户在应用内手动在线下载；仅在你主动操作时联网（模型下载、联网搜索、远程知识库绑定），无账号、无遥测、无模型捆绑，并为 8GB–16GB 内存设备提供可复现的稳定推理体验。主要验证设备是 Redmi K100 Pro Max（12GB）。
+PocketAI是一个面向小内存 Android 旗舰手机的本地大模型运行时：推理完全在设备本地运行，模型既可离线导入，也可由用户在应用内手动在线下载；联网用于启动时检查 GitHub 更新，以及你主动操作时的模型下载、联网搜索、远程知识库绑定，无账号、无遥测、无模型捆绑，并为 8GB–16GB 内存设备提供可复现的稳定推理体验。主要验证设备是 Redmi K100 Pro Max（12GB）。
 
 **English abstract.** PocketAI (formerly PocketMoE) is an open-source, on-device LLM and speech runtime for Android phones with 8–16 GB of RAM. v0.1 targets Android 12+ arm64 devices, runs GGUF models through llama.cpp with a CPU build and an experimental Snapdragon NPU/OpenCL build, and adds experimental ZipVoice synthesis through sherpa-onnx on the CPU/ONNX Runtime path. Models can be imported through the Storage Access Framework or downloaded on explicit user action from a curated HTTPS catalog or custom HTTPS link; the only network permission is INTERNET, with no accounts, no telemetry, and no bundled model weights.
 
 ## 当前状态
 
-`v0.1.6` 开发预览（`versionCode 7`）。在 v0.1.5（MTP 投机解码）基础上新增：
-**远程知识库绑定与统一检索调优**（Dify / FastGPT / RAGFlow / 通用 HTTP JSON；多源并行、加权 RRF+MMR、查询改写、缓存、检索测试与调优面板，支持局域网 `http://` 端点），以及
-**预设助手导入提示词型 Skill**（`SKILL.md` / `.md` / `.txt` / ZIP，可选 YAML frontmatter；只导入提示词与推荐参数，不执行脚本）。
-详细格式见 [docs/remote-knowledge.md](docs/remote-knowledge.md) 与 [docs/skill-import.md](docs/skill-import.md)；
+`v0.1.7` 开发预览（`versionCode 8`）。在 v0.1.6（**远程知识库绑定与统一检索调优**、局域网 `http://` 端点、**预设助手导入提示词型 Skill**）基础上，新增
+**应用内在线更新**：打开应用时异步检查 GitHub 最新 Release，有新版本则弹窗显示更新说明；用户确认后下载 APK、校验 SHA-256 与大小，再交给系统安装器（首次需授权“安装未知应用”）。
+详细说明见 [docs/online-update.md](docs/online-update.md)、[docs/remote-knowledge.md](docs/remote-knowledge.md) 与 [docs/skill-import.md](docs/skill-import.md)；
 JVM 单测与构建结果见 [docs/implementation-status.md](docs/implementation-status.md)，真机验证尚未执行。
 
 | 能力 | 状态 |
@@ -27,12 +26,13 @@ JVM 单测与构建结果见 [docs/implementation-status.md](docs/implementation
 | ZipVoice-Distill FP32 本地语音与对话语音回复（实验性） | 对话页声音设置及自动播报/逐条重播已接入；CPU/ONNX Runtime，尚未使用 Hexagon NPU |
 | 实时解码速度、内存压力、电量、温度状态 | 已实现 |
 | 内置基准测试与 JSON 报告导出 | 已实现 |
-| 推理本地运行、无账号、无遥测、无模型捆绑 | 推理不联网；仅用户主动下载模型/联网搜索/绑定并调用远程知识库时使用 INTERNET |
+| 推理本地运行、无账号、无遥测、无模型捆绑 | 推理不联网；仅启动时检查 GitHub 更新、用户主动下载模型/联网搜索/绑定并调用远程知识库时使用 INTERNET |
 | 预设助手 / 提示词模板（内置 7 个 + 自定义增删改、按会话应用；支持「导入预设」导入提示词型 Skill：SKILL.md / ZIP） | v0.1.6 已实现，待真机验证；仅提示词型，不执行脚本 |
 | 知识库 / RAG（TXT/MD/DOCX/HTML、粘贴文本、SQLite + FTS4 bigram、Top-K 引用；可绑定 Dify / FastGPT / RAGFlow / 通用 HTTP JSON 远程知识库，统一检索+加权 RRF 融合+调优面板） | 本地部分 v0.1.1 已实现；远程绑定与检索调优 v0.1.6 已实现，见 [docs/remote-knowledge.md](docs/remote-knowledge.md)，均待真机验证；PDF 与 embedding 模型未实现 |
 | 工具调用 / 快捷技能（计算器、日期时间、联网搜索、知识库检索，每轮最多 3 次） | v0.1.1 已实现，待真机验证；联网搜索保持默认关闭 |
 | 对话体验：重生成/编辑重发、复制、代码块复制、长消息折叠、多图与拍照、会话重命名/置顶/导出 | v0.1.1 已实现，待真机验证 |
 | 备份与恢复（ZIP + manifest 校验、合并/替换、自动回滚，不含模型权重） | v0.1.1 已实现，待真机验证 |
+| 应用内在线更新（启动检查 GitHub Release、发现新版本弹窗、显示进度下载、SHA-256 校验、系统安装器） | v0.1.7 已实现，待真机验证；见 [docs/online-update.md](docs/online-update.md) |
 | MTP 投机解码（设置开关、Qwen3.5-4B MTP 目录、Rust MTP 草稿/验证循环） | v0.1.4 已实现，待真机验证 |
 | Vulkan GPU、9B 实验档 | v0.2 计划，未实现 |
 | Qwen4-35B-A3B MoE 流式加载 | 研究轨道，未实现 |
@@ -135,6 +135,7 @@ PocketMoE/
 - [docs/release-process.md](docs/release-process.md) — v0.1.0 发布流程
 - [docs/remote-knowledge.md](docs/remote-knowledge.md) — 远程知识库绑定、统一检索、召回调优与实测指标
 - [docs/skill-import.md](docs/skill-import.md) — 预设助手导入提示词型 Skill（SKILL.md / ZIP）格式与字段
+- [docs/online-update.md](docs/online-update.md) — 应用内在线更新：检查、弹窗、下载校验与系统安装器流程
 
 ## 许可证
 

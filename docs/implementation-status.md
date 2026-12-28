@@ -1,7 +1,7 @@
 # PocketMoE 实现状态
 
-状态日期：2026-12-27。对应蓝图《PocketMoE 12G：开源端侧 AI 应用蓝图》的 v0.1 范围，
-当前版本 0.1.6（versionCode 7）。
+状态日期：2026-12-28。对应蓝图《PocketMoE 12G：开源端侧 AI 应用蓝图》的 v0.1 范围，
+当前版本 0.1.7（versionCode 8）。
 
 ## 已落地的代码
 
@@ -75,3 +75,22 @@
 - 验证：`testCpuDebugUnitTest` 294 项通过，0 失败；`assembleUnifiedRelease` 成功；`zipalign -P 16` 与 `apksigner verify` 通过（v3 签名，证书 SHA-256 `395462bd…0e8e6`）。
 - 发布包：`dist/PocketAI-0.1.6.apk`（arm64-v8a，36,023,500 B，SHA-256 `0d68002eaf841245dfd745ea08a56a6e69d6e59000724c61248823d613154c26`）；GitHub Release `v0.1.6` 上传 `PocketAI-0.1.6.apk` 与 `SHA256SUMS.txt`。
 - 未执行真机回归（远程知识库、文件选择器导入、局域网 HTTP 连接待真机验证）。
+
+## 2026-12-28 新增（已纳入 v0.1.7）
+
+- 应用内在线更新：冷启动异步检查 GitHub 最新 Release，有新正式版本时弹窗显示版本与更新说明；
+  「下载并安装」按需申请“安装未知应用”权限，弹窗内显示下载进度/可取消，流式写入并校验 SHA-256 与大小后，
+  通过 FileProvider 交给系统安装器。离线/限流/无更新静默；草稿与预发布版本忽略；仅信任 GitHub HTTPS 资产地址。
+- 新增 `core/update/AppUpdate.kt`（版本比较、Release 解析、SHA-256 校验值/URL 白名单）与 `core/update/UpdateManager.kt`
+  （GitHub API 检查、下载、流式校验）；`MainActivity` 接入启动检查、更新弹窗、权限返回后续装与系统安装器；
+  Manifest 新增 `REQUEST_INSTALL_PACKAGES`、`file_paths.xml` 新增 `updates` 缓存路径；`docs/online-update.md` 记录流程与限制。
+- 验证：`AppUpdateParserTest` 11 项通过；全量 `testCpuDebugUnitTest` 305 项通过，0 失败；`lintCpuDebug` 0 error / 21 warning；
+  主源码编译通过。未真机验证（更新弹窗、权限页返回、系统安装器、覆盖安装）。
+
+## 0.1.7 发布状态（2026-12-28）
+
+- 版本：`versionName 0.1.7`、`versionCode 8`；`CHANGELOG.md` 与 README 已同步。
+- 内容：应用内在线更新（冷启动检查 GitHub Release、有新正式版本弹窗、显示进度/可取消下载、SHA-256 与大小校验、系统安装器安装）；其余功能继承 0.1.6。
+- 验证：`testCpuDebugUnitTest` 305 项通过（新增 `AppUpdateParserTest` 11 项），0 失败；`lintCpuDebug` 0 error / 21 warning；`assembleUnifiedRelease` 成功；`zipalign -P 16` 与 `apksigner verify` 通过（v3 签名，证书 SHA-256 `395462bd…0e8e6`）。
+- 发布包：`dist/PocketAI-0.1.7.apk`（arm64-v8a，36,056,268 B，SHA-256 `d08f8b7112aaf2f5973762a704daeb7ed6cefc1a1f495db183068361cff55def`）；GitHub Release `v0.1.7` 上传 `PocketAI-0.1.7.apk` 与 `SHA256SUMS.txt`。
+- 发布后，已安装的旧版本（如 0.1.6）冷启动时会检查到 `v0.1.7` 并弹窗提示更新；更新弹窗、安装权限页、系统安装器与覆盖安装待真机验证。

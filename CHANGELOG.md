@@ -1,5 +1,13 @@
 # 更新日志
 
+## v0.1.7 — 开发预览（应用内在线更新）
+
+- 启动检查更新：冷启动时异步请求 GitHub `hojhz/PocketAI` 最新 Release；仅当正式版本号严格大于本机 `VERSION_NAME`（忽略 draft/pre-release）时弹窗，显示当前版本→新版本、更新说明与安装包大小；离线、限流或无更新时静默
+- 下载与安装：弹窗内点击「下载并安装」→ 未授予“安装未知应用”时跳转系统授权页，返回已授权后自动继续 → 显示进度条与已下载/总大小，可取消下载 → 流式写入缓存并同时计算 SHA-256（优先 GitHub 资产 digest，缺失时读取 `SHA256SUMS.txt`）→ 校验大小与摘要通过后用 FileProvider 交给系统安装器；失败可在弹窗内重试
+- 安全：仅接受 GitHub HTTPS 域名的 APK 资产与 200 MB 上限；校验值缺失/不匹配、大小异常、HTTP 错误均拒绝安装；不静默安装
+- Manifest 新增 `REQUEST_INSTALL_PACKAGES`；FileProvider 新增 `cacheDir/updates/` 共享路径
+- 版本号升级：`versionName 0.1.7`、`versionCode 8`；本版发布后，已安装的旧版本（如 0.1.6）打开时会检查到此版本并弹窗提示更新
+
 ## v0.1.6 — 开发预览（远程知识库、检索调优与提示词型 Skill 导入）
 
 - 远程知识库绑定：知识库页可绑定 Dify / FastGPT / RAGFlow / 通用 HTTP JSON 远程知识库，每个本地库支持多个远程源；支持新增/编辑/删除服务、测试连接、启用/停用、解绑；绑定前先用真实检索请求验证；API Key 仅存本机（AndroidKeyStore AES/GCM 加密，不进入备份），备份包含连接/绑定配置与调优参数
