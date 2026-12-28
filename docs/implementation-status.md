@@ -93,4 +93,4 @@
 - 内容：应用内在线更新（冷启动检查 GitHub Release、有新正式版本弹窗、显示进度/可取消下载、SHA-256 与大小校验、系统安装器安装）；其余功能继承 0.1.6。
 - 验证：`testCpuDebugUnitTest` 305 项通过（新增 `AppUpdateParserTest` 11 项），0 失败；`lintCpuDebug` 0 error / 21 warning；`assembleUnifiedRelease` 成功；`zipalign -P 16` 与 `apksigner verify` 通过（v3 签名，证书 SHA-256 `395462bd…0e8e6`）。
 - 发布包：`dist/PocketAI-0.1.7.apk`（arm64-v8a，36,056,268 B，SHA-256 `d08f8b7112aaf2f5973762a704daeb7ed6cefc1a1f495db183068361cff55def`）；GitHub Release `v0.1.7` 上传 `PocketAI-0.1.7.apk` 与 `SHA256SUMS.txt`。
-- 发布后，已安装的旧版本（如 0.1.6）冷启动时会检查到 `v0.1.7` 并弹窗提示更新；更新弹窗、安装权限页、系统安装器与覆盖安装待真机验证。
+- 在线更新从 `0.1.7` 起生效：`0.1.6` 及更早版本没有检查逻辑，需手动安装 `0.1.7`；之后发布 `0.1.8+` 时，`0.1.7` 用户冷启动会收到更新弹窗；更新弹窗、安装权限页、系统安装器与覆盖安装待真机验证。
