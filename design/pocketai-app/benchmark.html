@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>基准 · PocketAI</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .hero-speed { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; }
+  .hero-speed .num { font: 600 44px/1 var(--mono); letter-spacing: -.04em; color: var(--text); }
+  .hero-speed .unit { font-size: 12px; color: var(--muted); padding-bottom: 4px; }
+  .bars { display: flex; align-items: flex-end; gap: 8px; height: 74px; margin-top: 12px; }
+  .bars span { flex: 1; border-radius: 6px 6px 3px 3px; background: var(--primary-soft); }
+  .bars span.on { background: var(--accent); }
+  .bars span:nth-child(1){height:36%}.bars span:nth-child(2){height:52%}.bars span:nth-child(3){height:48%}.bars span:nth-child(4){height:64%}.bars span:nth-child(5){height:58%}
+  .form-row { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; font-size: 12px; }
+  .form-row + .form-row { border-top: 1px solid var(--line); }
+  .form-row span:first-child { color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="statusbar"><span>09:41</span><span class="status-icons"><span class="signal-bars"><i></i><i></i><i></i><i></i></span><span class="mono tiny">5G</span><span class="battery">78</span></span></div>
+
+  <main class="content">
+    <div class="app-header">
+      <div>
+        <h1>基准</h1>
+      </div>
+    </div>
+
+    <div class="note-banner">未运行 · 点击开始基准测试</div>
+    <div class="row gap-8">
+      <span class="btn primary grow"><svg class="ic sm"><use href="icons.svg#ic-tabler-player-play-outline"></use></svg>开始基准测试</span>
+      <span class="btn ghost">导出 JSON</span>
+    </div>
+
+    <div class="section-head"><h2>最近一次测试</h2><span>TOKEN SPEED</span></div>
+    <div class="card">
+      <div class="between">
+        <div class="hero-speed"><span class="num">18.4</span><span class="unit">tok/s</span></div>
+        <span class="pill amber">示例数据</span>
+      </div>
+      <div class="row mt-8"><span class="bold" style="font-size:13px">Qwen3.5-4B Q4_K_M</span><span class="pill muted">Hexagon</span></div>
+      <div class="desc">4096 上下文 · 4 线程 · greedy · 512 输出上限</div>
+    </div>
+
+    <div class="section-head"><h2>最近 5 轮稳定性</h2><span>tok/s</span></div>
+    <div class="card">
+      <div class="between">
+        <div>
+          <div class="bold" style="font-size:12.5px">样本波动</div>
+          <div class="desc">尚无有效 tok/s 样本 · 先运行一次基准测试</div>
+        </div>
+        <div style="text-align:right"><div class="mono bold">+0.0%</div><div class="tiny muted">首末差</div></div>
+      </div>
+      <div class="bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      <div class="desc">5 轮运行会在完成后显示实际柱状图。</div>
+    </div>
+
+    <div class="grid-2 mt-12">
+      <div class="stat"><div class="k">输出 tok/s</div><div class="v">--</div></div>
+      <div class="stat"><div class="k">输入 tok/s</div><div class="v">--</div></div>
+      <div class="stat"><div class="k">样本</div><div class="v">0 / 5</div></div>
+      <div class="stat"><div class="k">峰值 PSS</div><div class="v">--</div></div>
+    </div>
+
+    <div class="section-head"><h2>基准配置</h2><span>LOAD CONFIG</span></div>
+    <div class="card">
+      <div class="form-row"><span>后端</span><span>自动（NPU → OpenCL → CPU）</span></div>
+      <div class="form-row"><span>上下文</span><span>4096 tokens</span></div>
+      <div class="form-row"><span>线程</span><span>4</span></div>
+      <div class="form-row"><span>MTP 投机解码</span><span>关闭</span></div>
+      <div class="form-row"><span>KV Cache</span><span>自动（CPU Q8_0 / 其它 F16）</span></div>
+      <div class="form-row"><span>前缀缓存</span><span>开启</span></div>
+    </div>
+
+    <div class="section-head"><h2>最近记录</h2><span>LOCAL ONLY</span></div>
+    <div class="card" style="text-align:center;padding:22px 14px">
+      <div style="font-size:12.5px;font-weight:600">还没有基准记录</div>
+      <div class="desc">运行一次基准测试后，结果会保存在本机，可导出为 JSON 报告。</div>
+    </div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <a class="nav-item" href="chat.html"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>对话</span></a>
+    <a class="nav-item" href="models.html"><svg class="ic"><use href="icons.svg#ic-tabler-package-outline"></use></svg><span>模型</span></a>
+    <a class="nav-item" href="device.html"><svg class="ic"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg><span>设备</span></a>
+    <a class="nav-item active" href="benchmark.html"><svg class="ic"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg><span>基准</span></a>
+    <a class="nav-item" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+  </nav>
+</body>
+</html>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>备份与恢复 · PocketAI</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .check-row { display: flex; align-items: center; gap: 9px; padding: 8px 0; font-size: 12.5px; }
+  .check { width: 18px; height: 18px; border-radius: 5px; background: var(--primary); color: #fff; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .check .ic { width: 12px; height: 12px; stroke-width: 2.4; }
+  .check.off { background: var(--surface); border: 1.5px solid var(--border); }
+</style>
+</head>
+<body>
+  <div class="statusbar"><span>09:41</span><span class="status-icons"><span class="signal-bars"><i></i><i></i><i></i><i></i></span><span class="mono tiny">5G</span><span class="battery">78</span></span></div>
+
+  <main class="content">
+    <div class="app-header">
+      <div>
+        <h1>备份与恢复</h1>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>备份包内容（ZIP + manifest.json）</h3>
+      <div class="desc mt-8">包含：设置、会话与当前选择、预设助手、知识库元数据与索引、知识库原文（可选）、远程知识库连接/绑定配置（不含 API Key）、检索调优参数、对话附件（可选）。</div>
+      <div class="desc">不包含：GGUF / 语音模型权重、语音参考 WAV、远程知识库 API Key、日志、APK、签名材料。</div>
+      <div class="desc">导入前会完整校验 ZIP（路径穿越、条目数量、解压大小、SHA-256），恢复前自动做本机回滚备份。</div>
+      <div class="divider"></div>
+      <div class="check-row"><span class="check"><svg class="ic"><use href="icons.svg#ic-tabler-check-outline"></use></svg></span>包含知识库原文副本</div>
+      <div class="check-row"><span class="check"><svg class="ic"><use href="icons.svg#ic-tabler-check-outline"></use></svg></span>包含对话附件</div>
+    </div>
+
+    <div class="row mt-12">
+      <span class="btn primary grow"><svg class="ic sm"><use href="icons.svg#ic-tabler-download-outline"></use></svg>导出备份</span>
+    </div>
+
+    <div class="section-head"><h2>恢复备份</h2><span>MERGE / REPLACE</span></div>
+    <div class="card">
+      <div class="desc">选择本应用导出的 ZIP 备份文件。导入前可预览内容并选择「合并」或「替换」；失败会自动回滚。</div>
+      <div class="row mt-12">
+        <span class="btn soft"><svg class="ic sm"><use href="icons.svg#ic-tabler-upload-outline"></use></svg>选择备份文件</span>
+      </div>
+    </div>
+
+    <div class="section-head"><h2>当前数据摘要</h2><span>LOCAL</span></div>
+    <div class="grid-2">
+      <div class="stat"><div class="k">会话</div><div class="v">12</div></div>
+      <div class="stat"><div class="k">预设</div><div class="v">7</div></div>
+      <div class="stat"><div class="k">知识库</div><div class="v">2</div></div>
+      <div class="stat"><div class="k">知识库大小</div><div class="v" style="font-size:15px">470 KB</div></div>
+    </div>
+
+    <div class="callout mt-14">远程知识库 API Key 只保存在本机，不进入备份；换设备恢复后需要重新填写 API Key。恢复后设置的绑定与检索调优参数会立即生效。</div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <a class="nav-item" href="chat.html"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>对话</span></a>
+    <a class="nav-item" href="models.html"><svg class="ic"><use href="icons.svg#ic-tabler-package-outline"></use></svg><span>模型</span></a>
+    <a class="nav-item" href="device.html"><svg class="ic"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg><span>设备</span></a>
+    <a class="nav-item" href="benchmark.html"><svg class="ic"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg><span>基准</span></a>
+    <a class="nav-item active" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+  </nav>
+</body>
+</html>

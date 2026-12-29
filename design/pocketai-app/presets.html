@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>预设助手 · PocketAI</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .preset-card { padding: 13px 13px 11px; }
+  .preset-card h3 { font-size: 15px; }
+  .preset-card .desc { font-size: 12px; margin-top: 5px; }
+  .preset-card .meta { font-size: 10.5px; color: var(--subtle); margin-top: 5px; }
+  .preset-actions { display: flex; gap: 6px; margin-top: 9px; }
+  .head-actions { display: flex; align-items: center; gap: 8px; }
+</style>
+</head>
+<body>
+  <div class="statusbar"><span>09:41</span><span class="status-icons"><span class="signal-bars"><i></i><i></i><i></i><i></i></span><span class="mono tiny">5G</span><span class="battery">78</span></span></div>
+
+  <main class="content">
+    <div class="app-header">
+      <div>
+        <h1>预设助手</h1>
+      </div>
+    </div>
+
+    <div class="note-banner">共 7 个预设 · 内置预设可编辑，自定义预设可删除</div>
+    <div class="head-actions mb-8">
+      <span class="btn primary">＋ 新建预设</span>
+      <span class="btn soft">导入预设</span>
+    </div>
+    <div class="desc" style="margin-bottom:2px">导入提示词型 Skill：SKILL.md / .md / .txt（可选 YAML frontmatter），或包含 SKILL.md 的 ZIP 技能包；只导入提示词与推荐参数，不执行脚本。</div>
+
+    <div class="card preset-card">
+      <div class="between"><h3>通用助手</h3><span class="pill green">默认</span></div>
+      <div class="desc">日常问答与通用任务的默认助手</div>
+      <div class="meta">提示词 72 字 · 工具 计算/时间/搜索/知识库</div>
+      <div class="preset-actions"><span class="chip">编辑</span><span class="chip">复制</span></div>
+    </div>
+
+    <div class="card preset-card">
+      <div class="between"><h3>翻译</h3><span class="pill green">内置</span></div>
+      <div class="desc">多语言互译，保留原意、语气与格式</div>
+      <div class="meta">提示词 88 字 · temp 0.3 · max 2048</div>
+      <div class="preset-actions"><span class="chip">编辑</span><span class="chip">复制</span></div>
+    </div>
+
+    <div class="card preset-card">
+      <div class="between"><h3>总结/提炼</h3><span class="pill green">内置</span></div>
+      <div class="desc">快速提炼长文的核心观点与要点</div>
+      <div class="meta">提示词 78 字 · temp 0.3 · max 2048</div>
+      <div class="preset-actions"><span class="chip">编辑</span><span class="chip">复制</span></div>
+    </div>
+
+    <div class="card preset-card">
+      <div class="between"><h3>润色</h3><span class="pill green">内置</span></div>
+      <div class="desc">优化用词、语法与逻辑衔接，让表达更流畅</div>
+      <div class="meta">提示词 76 字 · temp 0.4 · max 2048</div>
+      <div class="preset-actions"><span class="chip">编辑</span><span class="chip">复制</span></div>
+    </div>
+
+    <div class="card preset-card">
+      <div class="between"><h3>代码解释</h3><span class="pill green">内置</span></div>
+      <div class="desc">逐段讲解代码逻辑、关键 API 与潜在问题</div>
+      <div class="meta">提示词 96 字 · temp 0.2 · max 4096</div>
+      <div class="preset-actions"><span class="chip">编辑</span><span class="chip">复制</span></div>
+    </div>
+
+    <div class="card preset-card">
+      <div class="between"><h3>周报整理</h3><span class="pill blue">自定义</span></div>
+      <div class="desc">把零散工作记录整理成结构化周报</div>
+      <div class="meta">提示词 148 字 · temp 0.3 · max 2048 · 工具 知识库</div>
+      <div class="preset-actions"><span class="chip">编辑</span><span class="chip">复制</span><span class="chip error">删除</span></div>
+    </div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <a class="nav-item" href="chat.html"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>对话</span></a>
+    <a class="nav-item" href="models.html"><svg class="ic"><use href="icons.svg#ic-tabler-package-outline"></use></svg><span>模型</span></a>
+    <a class="nav-item" href="device.html"><svg class="ic"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg><span>设备</span></a>
+    <a class="nav-item" href="benchmark.html"><svg class="ic"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg><span>基准</span></a>
+    <a class="nav-item active" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+  </nav>
+</body>
+</html>

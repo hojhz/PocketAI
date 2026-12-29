@@ -91,8 +91,133 @@ class RemoteKnowledgeProtocolTest {
         assertEquals(RemoteProvider.DIFY, RemoteProvider.fromId("  DiFy  "))
         assertEquals(RemoteProvider.FASTGPT, RemoteProvider.fromId("fastgpt"))
         assertEquals(RemoteProvider.RAGFLOW, RemoteProvider.fromId("RAGFLOW"))
-        assertEquals(listOf("generic", "dify", "fastgpt", "ragflow"), RemoteProvider.entries.map { it.id })
+        assertEquals(RemoteProvider.ZHIYUAN, RemoteProvider.fromId("zhiyuan"))
+        assertEquals(RemoteProvider.ZHIYUAN, RemoteProvider.fromId(" ZHIYUAN "))
+        assertEquals(
+            listOf("generic", "dify", "fastgpt", "ragflow", "zhiyuan"),
+            RemoteProvider.entries.map { it.id },
+        )
         assertEquals("通用 HTTP JSON", RemoteProvider.GENERIC.label)
+        assertEquals("知渊 ZHIYUAN", RemoteProvider.ZHIYUAN.label)
+    }
+
+    // ----------------------------------------------------------- zhiyuan
+
+    @Test
+    fun zhiyuanEndpointNormalizesRootAndPastedApiPaths() {
+        val expected = "http://192.168.5.2:18760/api/search"
+        assertEquals(
+            expected,
+            RemoteKnowledgeProtocol.endpointFor(RemoteProvider.ZHIYUAN, "http://192.168.5.2:18760", "kb_default"),
+        )
+        assertEquals(
+            expected,
+            RemoteKnowledgeProtocol.endpointFor(RemoteProvider.ZHIYUAN, " http://192.168.5.2:18760/ ", "默认知识库"),
+        )
+        assertEquals(
+            expected,
+            RemoteKnowledgeProtocol.endpointFor(RemoteProvider.ZHIYUAN, "http://192.168.5.2:18760/api/search/", "kb_default"),
+        )
+        assertEquals(
+            expected,
+            RemoteKnowledgeProtocol.endpointFor(RemoteProvider.ZHIYUAN, "http://192.168.5.2:18760/api/kbs", "kb_default"),
+        )
+        assertEquals(
+            "http://192.168.5.2:18760/proxy/api/search",
+            RemoteKnowledgeProtocol.endpointFor(RemoteProvider.ZHIYUAN, "http://192.168.5.2:18760/proxy/api/search", "kb_default"),
+        )
+    }
+
+    @Test
+    fun zhiyuanRequestUsesKbIdQueryAndTopKWithoutThreshold() {
+        val spec = RemoteKnowledgeProtocol.buildRequest(
+            request(
+                provider = RemoteProvider.ZHIYUAN,
+                baseUrl = "http://192.168.5.2:18760",
+                remoteBaseId = "kb_work",
+                query = "周报模板",
+                topK = 4,
+                scoreThreshold = 0.2,
+            ),
+        )
+        assertEquals("POST", spec.method)
+        assertEquals("http://192.168.5.2:18760/api/search", spec.url)
+        assertEquals("Bearer secret-key", spec.headers["Authorization"])
+        val body = bodyOf(spec)
+        assertEquals("kb_work", body["kb_id"])
+        assertEquals("周报模板", body["query"])
+        assertEquals(4L, body["top_k"])
+        assertFalse(body.containsKey("score_threshold"))
+        assertFalse(body.containsKey("knowledge_base_id"))
+
+        val emptyKb = bodyOf(
+            RemoteKnowledgeProtocol.buildRequest(
+                request(provider = RemoteProvider.ZHIYUAN, baseUrl = "http://192.168.5.2:18760", remoteBaseId = ""),
+            ),
+        )
+        assertEquals("kb_default", emptyKb["kb_id"])
+    }
+
+    @Test
+    fun parsesZhiyuanSearchResultsAndErrors() {
+        val json = """
+            {"query":"周报模板","took_ms":12,"results":[
+              {"chunk_id":7,"doc_id":"doc1","doc_title":"部署手册","heading":"绑定","seq":2,"content":"正文内容","snippet":"摘要","score":0.73},
+              {"chunk_id":8,"doc_title":"其他文档","seq":3,"content":"第二段","score":0.5}
+            ]}
+        """.trimIndent()
+        val hits = RemoteKnowledgeProtocol.parseHits(RemoteProvider.ZHIYUAN, json)
+        assertEquals(2, hits.size)
+        assertEquals("7", hits[0].remoteId)
+        assertEquals("部署手册", hits[0].documentName)
+        assertEquals(2, hits[0].chunkIndex)
+        assertEquals("正文内容", hits[0].text)
+        assertEquals(0.73, hits[0].score!!, 1e-9)
+        assertEquals("其他文档", hits[1].documentName)
+        assertEquals(3, hits[1].chunkIndex)
+
+        assertEquals(
+            emptyList<RemoteHit>(),
+            RemoteKnowledgeProtocol.parseHits(RemoteProvider.ZHIYUAN, """{"query":"x","took_ms":0,"results":[]}"""),
+        )
+        expectIae("知识库不存在") {
+            RemoteKnowledgeProtocol.parseHits(
+                RemoteProvider.ZHIYUAN,
+                """{"error":{"code":"not_found","message":"知识库不存在"}}""",
+            )
+        }
+        expectIae("results") {
+            RemoteKnowledgeProtocol.parseHits(RemoteProvider.ZHIYUAN, """{"query":"x","took_ms":0}""")
+        }
+        expectIae("知渊") {
+            RemoteKnowledgeProtocol.parseHits(RemoteProvider.ZHIYUAN, "not json")
+        }
+    }
+
+    @Test
+    fun parsesZhiyuanKbListAndErrors() {
+        val kbs = RemoteKnowledgeProtocol.parseZhiyuanKbs(
+            """{"items":[{"id":"kb_default","name":"默认知识库","doc_count":2},{"id":"kb_work","name":"工作"}]}""",
+        )
+        assertEquals(
+            listOf(RemoteKbRef("kb_default", "默认知识库"), RemoteKbRef("kb_work", "工作")),
+            kbs,
+        )
+        expectIae("items") { RemoteKnowledgeProtocol.parseZhiyuanKbs("""{"ok":true}""") }
+        expectIae("知渊") { RemoteKnowledgeProtocol.parseZhiyuanKbs("[]") }
+        expectIae("鉴权失败") {
+            RemoteKnowledgeProtocol.parseZhiyuanKbs("""{"error":{"code":"unauthorized","message":"鉴权失败"}}""")
+        }
+    }
+
+    @Test
+    fun genericParserSupportsZhiyuanStyleDocTitleAndSeq() {
+        val hits = RemoteKnowledgeProtocol.parseHits(
+            RemoteProvider.GENERIC,
+            """{"results":[{"chunk_id":"c1","doc_title":"知渊文档","seq":3,"content":"正文","score":0.5}]}""",
+        )
+        assertEquals("知渊文档", hits.single().documentName)
+        assertEquals(3, hits.single().chunkIndex)
     }
 
     // ------------------------------------------------------------------ url
@@ -653,6 +778,127 @@ class RemoteKnowledgeProtocolTest {
     // ------------------------------------------------------------ client
 
     @Test
+    fun zhiyuanClientResolvesNameViaKbListAndCachesIt() {
+        val listBody = """{"items":[{"id":"kb_default","name":"默认知识库"}]}"""
+        val searchBody = """{"query":"周报","took_ms":3,"results":[{"chunk_id":7,"doc_title":"部署手册","seq":2,"content":"正文","score":0.8}]}"""
+        val transport = FakeTransport { spec ->
+            when {
+                spec.method == "GET" && spec.url == "http://192.168.5.2:18760/api/kbs" ->
+                    HttpResponse(200, listBody)
+                spec.method == "POST" && spec.url == "http://192.168.5.2:18760/api/search" ->
+                    HttpResponse(200, searchBody)
+                else -> HttpResponse(404, """{"error":{"message":"unexpected ${spec.method} ${spec.url}"}}""")
+            }
+        }
+        val client = RemoteKnowledgeClient(transport)
+        val req = request(
+            provider = RemoteProvider.ZHIYUAN,
+            baseUrl = "http://192.168.5.2:18760/api/search",
+            remoteBaseId = "默认知识库",
+            query = "周报",
+            topK = 3,
+            scoreThreshold = 0.0,
+        )
+        val first = client.retrieve(req)
+        assertEquals(2, transport.specs.size)
+        assertEquals("GET", transport.specs[0].method)
+        assertEquals("http://192.168.5.2:18760/api/kbs", transport.specs[0].url)
+        val searchSpec = transport.specs[1]
+        assertEquals("POST", searchSpec.method)
+        assertEquals("http://192.168.5.2:18760/api/search", searchSpec.url)
+        assertEquals("kb_default", bodyOf(searchSpec)["kb_id"])
+        assertEquals(listOf("部署手册"), first.hits.map { it.documentName })
+        assertEquals(2, first.hits.single().chunkIndex)
+
+        // 同一 baseUrl + 名称：第二次直接使用缓存的 kb_id，只发检索 POST。
+        client.retrieve(req)
+        assertEquals(3, transport.specs.size)
+        assertEquals("POST", transport.specs[2].method)
+        assertEquals("kb_default", bodyOf(transport.specs[2])["kb_id"])
+    }
+
+    @Test
+    fun zhiyuanClientSkipsKbListForExplicitDefaultId() {
+        val transport = FakeTransport { spec ->
+            if (spec.method == "POST" && spec.url == "http://192.168.5.2:18760/api/search") {
+                HttpResponse(200, """{"results":[{"chunk_id":1,"doc_title":"手册","seq":0,"content":"ok","score":0.9}]}""")
+            } else {
+                HttpResponse(500, "unexpected")
+            }
+        }
+        val response = RemoteKnowledgeClient(transport).retrieve(
+            request(
+                provider = RemoteProvider.ZHIYUAN,
+                baseUrl = "http://192.168.5.2:18760",
+                remoteBaseId = "",
+                scoreThreshold = 0.0,
+            ),
+        )
+        assertEquals(1, transport.specs.size)
+        assertEquals("kb_default", bodyOf(transport.specs.single())["kb_id"])
+        assertEquals("手册", response.hits.single().documentName)
+    }
+
+    @Test
+    fun zhiyuanClientReportsUnknownKbAndListFailures() {
+        val listTransport = FakeTransport { spec ->
+            if (spec.method == "GET") {
+                HttpResponse(200, """{"items":[{"id":"kb_default","name":"默认知识库"}]}""")
+            } else {
+                HttpResponse(500, "should not post")
+            }
+        }
+        val unknown = expectRemoteKnowledgeException {
+            RemoteKnowledgeClient(listTransport).retrieve(
+                request(
+                    provider = RemoteProvider.ZHIYUAN,
+                    baseUrl = "http://192.168.5.2:18760",
+                    remoteBaseId = "不存在的知识库",
+                ),
+            )
+        }
+        assertTrue(unknown.message.orEmpty().contains("未找到"))
+        assertTrue(unknown.message.orEmpty().contains("kb_default"))
+        assertEquals(1, listTransport.specs.size)
+
+        val forbidden = expectRemoteKnowledgeException {
+            RemoteKnowledgeClient(FakeTransport { HttpResponse(403, """{"error":{"message":"forbidden"}}""") })
+                .retrieve(
+                    request(
+                        provider = RemoteProvider.ZHIYUAN,
+                        baseUrl = "http://192.168.5.2:18760",
+                        remoteBaseId = "默认知识库",
+                    ),
+                )
+        }
+        assertEquals(403, forbidden.statusCode)
+        assertTrue(forbidden.message.orEmpty().contains("读取知渊知识库列表失败"))
+    }
+
+    @Test
+    fun zhiyuanTestConnectionUsesTestQueryWithTopKOne() {
+        val transport = FakeTransport { spec ->
+            if (spec.method == "POST") HttpResponse(200, """{"results":[]}""") else HttpResponse(500, "unexpected")
+        }
+        val response = RemoteKnowledgeClient(transport).testConnection(
+            request(
+                provider = RemoteProvider.ZHIYUAN,
+                baseUrl = "http://192.168.5.2:18760",
+                remoteBaseId = "kb_default",
+                query = "原始问题",
+                topK = 6,
+                scoreThreshold = 0.2,
+            ),
+        )
+        assertEquals(1, transport.specs.size)
+        val body = bodyOf(transport.specs.single())
+        assertEquals("测试", body["query"])
+        assertEquals(1L, body["top_k"])
+        assertEquals("kb_default", body["kb_id"])
+        assertEquals(0, response.hits.size)
+    }
+
+    @Test
     fun clientFiltersByThresholdTruncatesToTopKAndKeepsNullScores() {
         val payload = """
             {"results":[
@@ -727,6 +973,13 @@ class RemoteKnowledgeProtocolTest {
         }
         assertEquals(500, emptyBody.statusCode)
         assertEquals("HTTP 500", emptyBody.message)
+
+        val methodNotAllowed = expectRemoteKnowledgeException {
+            RemoteKnowledgeClient(FakeTransport { HttpResponse(405, """{"error":{"message":"该接口不支持 POST 方法"}}""") })
+                .retrieve(request())
+        }
+        assertEquals(405, methodNotAllowed.statusCode)
+        assertTrue(methodNotAllowed.message.orEmpty().contains("知渊 ZHIYUAN"))
     }
 
     @Test

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>模型 · PocketAI</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .model-card { padding: 14px; }
+  .model-head { display: flex; align-items: flex-start; gap: 10px; }
+  .model-head .copy { flex: 1; min-width: 0; }
+  .model-head h3 { font-size: 14.5px; }
+  .model-meta { font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+  .model-desc { font-size: 11.5px; color: var(--muted); margin-top: 7px; line-height: 1.55; }
+  .model-foot { display: flex; align-items: center; gap: 8px; margin-top: 11px; }
+  .model-foot .status { font-size: 10.5px; color: var(--muted); flex: 1; }
+  .storage-card { display: flex; align-items: center; gap: 14px; }
+  .ring { width: 58px; height: 58px; border-radius: 50%; background: conic-gradient(var(--primary) 0 34%, var(--primary-soft) 34% 100%); display: flex; align-items: center; justify-content: center; flex: none; }
+  .ring::after { content: ""; width: 44px; height: 44px; border-radius: 50%; background: var(--surface); }
+  .ring-wrap { position: relative; }
+  .ring-val { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 600 12px var(--mono); color: var(--primary-dark); }
+</style>
+</head>
+<body>
+  <div class="statusbar"><span>09:41</span><span class="status-icons"><span class="signal-bars"><i></i><i></i><i></i><i></i></span><span class="mono tiny">5G</span><span class="battery">78</span></span></div>
+
+  <main class="content">
+    <div class="app-header">
+      <div>
+        <h1>模型</h1>
+      </div>
+    </div>
+
+    <div class="note-banner">模型保存在本机；下载或导入后自动校验 GGUF 并计算 SHA-256。</div>
+
+    <div class="section-head"><h2>在线模型</h2><span>HTTPS · GGUF</span></div>
+    <div class="card model-card">
+      <div class="model-head">
+        <div class="copy">
+          <div class="row gap-6"><h3>Qwen3.5-4B Q4_K_M</h3><span class="pill green">推荐</span></div>
+          <div class="model-meta">2.8 GB · 4B 参数 · 4096 上下文</div>
+          <div class="model-desc">通用中文对话与工具调用，适合 12 GB 设备日常使用。</div>
+        </div>
+      </div>
+      <div class="model-foot"><span class="status">未下载 · 约 2.8 GB</span><span class="btn primary sm"><svg class="ic sm"><use href="icons.svg#ic-tabler-download-outline"></use></svg>下载</span></div>
+    </div>
+
+    <div class="section-head"><h2>MTP 模型</h2><span>EXPERIMENTAL</span></div>
+    <div class="card model-card">
+      <div class="model-head">
+        <div class="copy">
+          <div class="row gap-6"><h3>Qwen3.5-4B MTP Q4_K_M</h3><span class="pill amber">MTP</span></div>
+          <div class="model-meta">2.83 GB · 带 MTP 头 · 含视觉投影（mmproj-F16）</div>
+          <div class="model-desc">开启 MTP 投机解码时可一次草拟多个 token；在 Hyxagon 后端上可能比普通解码更慢，桌面 CPU 有加速。</div>
+        </div>
+      </div>
+      <div class="model-foot"><span class="status">未下载 · 约 3.5 GB</span><span class="btn primary sm"><svg class="ic sm"><use href="icons.svg#ic-tabler-download-outline"></use></svg>下载</span></div>
+    </div>
+
+    <div class="section-head"><h2>添加模型</h2><span>SAF · LOCAL</span></div>
+    <div class="card tap">
+      <div class="row">
+        <div class="lead" style="width:32px;height:32px;border-radius:10px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center"><svg class="ic sm"><use href="icons.svg#ic-tabler-upload-outline"></use></svg></div>
+        <div class="grow"><h3 style="font-size:14px">导入 GGUF 模型</h3><div class="desc">从系统文件选择器选择 .gguf，可同时添加视觉投影文件（mmproj）。</div></div>
+        <svg class="ic sm subtle"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg>
+      </div>
+    </div>
+    <div class="card tap">
+      <div class="row">
+        <div class="lead" style="width:32px;height:32px;border-radius:10px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center"><svg class="ic sm"><use href="icons.svg#ic-tabler-download-outline"></use></svg></div>
+        <div class="grow"><h3 style="font-size:14px">从链接下载 GGUF</h3><div class="desc">粘贴 HTTPS 直链，可选填写官方 SHA-256。</div></div>
+        <span class="chip">输入链接</span>
+      </div>
+    </div>
+
+    <div class="section-head"><h2>本机模型</h2><span>本机存储</span></div>
+    <div class="card storage-card">
+      <div class="ring-wrap"><div class="ring"></div><div class="ring-val">34%</div></div>
+      <div class="grow">
+        <h3 style="font-size:14px">存储占用</h3>
+        <div class="desc" style="margin-top:2px">已用 2.8 GB / 共 256 GB 可用空间</div>
+        <div class="progress"><i style="width:34%"></i></div>
+      </div>
+    </div>
+    <div class="card tap">
+      <div class="row">
+        <div class="lead" style="width:32px;height:32px;border-radius:10px;background:var(--surface-soft);color:var(--primary);display:flex;align-items:center;justify-content:center"><svg class="ic sm"><use href="icons.svg#ic-tabler-package-outline"></use></svg></div>
+        <div class="grow"><h3 style="font-size:14px">Qwen3.5-4B Q4_K_M</h3><div class="desc">本机 · 2.8 GB · 已校验 GGUF</div></div>
+        <span class="pill green">本机</span>
+      </div>
+    </div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <a class="nav-item" href="chat.html"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>对话</span></a>
+    <a class="nav-item active" href="models.html"><svg class="ic"><use href="icons.svg#ic-tabler-package-outline"></use></svg><span>模型</span></a>
+    <a class="nav-item" href="device.html"><svg class="ic"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg><span>设备</span></a>
+    <a class="nav-item" href="benchmark.html"><svg class="ic"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg><span>基准</span></a>
+    <a class="nav-item" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+  </nav>
+</body>
+</html>

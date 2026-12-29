@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>设备 · PocketAI</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="statusbar"><span>09:41</span><span class="status-icons"><span class="signal-bars"><i></i><i></i><i></i><i></i></span><span class="mono tiny">5G</span><span class="battery">78</span></span></div>
+
+  <main class="content">
+    <div class="app-header">
+      <div>
+        <h1>设备</h1>
+      </div>
+      <span class="pill green header-action">● 在线</span>
+    </div>
+
+    <div class="card">
+      <div class="between">
+        <div>
+          <h3>Redmi K100 Pro Max</h3>
+          <div class="desc">Android · arm64-v8a · SM8850</div>
+        </div>
+        <span class="pill blue">12 GB</span>
+      </div>
+      <div class="grid-2 mt-12">
+        <div class="stat"><div class="k">内存</div><div class="v">12 GB</div></div>
+        <div class="stat"><div class="k">可用存储</div><div class="v">256 GB</div></div>
+        <div class="stat"><div class="k">CPU</div><div class="v">4 线程</div></div>
+        <div class="stat"><div class="k">上下文预设</div><div class="v">4096</div></div>
+      </div>
+    </div>
+
+    <div class="section-head"><h2>自动回退链路</h2><span>NPU → OpenCL → CPU</span></div>
+    <div class="card">
+      <div class="list-row">
+        <div class="lead"><svg class="ic"><use href="icons.svg#ic-tabler-cpu-outline"></use></svg></div>
+        <div class="grow"><h3 style="font-size:13.5px">Hexagon NPU · HTP0</h3><div class="desc">可尝试；加载失败时自动回退</div></div>
+        <span class="pill green">首选</span>
+      </div>
+      <div class="list-row">
+        <div class="lead"><svg class="ic"><use href="icons.svg#ic-tabler-cpu-outline"></use></svg></div>
+        <div class="grow"><h3 style="font-size:13.5px">Adreno GPU · OpenCL</h3><div class="desc">Flash Attention / KV 量化由后端决定</div></div>
+        <span class="pill blue">回退</span>
+      </div>
+      <div class="list-row">
+        <div class="lead"><svg class="ic"><use href="icons.svg#ic-tabler-cpu-outline"></use></svg></div>
+        <div class="grow"><h3 style="font-size:13.5px">CPU · llama.cpp</h3><div class="desc">Q8_0 KV Cache · 稳定兜底</div></div>
+        <span class="pill muted">兜底</span>
+      </div>
+      <div class="desc mt-8">加载失败时按顺序回退；手动模式固定单一后端。</div>
+    </div>
+
+    <div class="section-head"><h2>12 GB 安全预设</h2><span>RUNTIME PRESET</span></div>
+    <div class="card">
+      <div class="between"><h3>12 GB 平衡档</h3><span class="pill green">当前</span></div>
+      <div class="kv mt-10">
+        <dt>上下文</dt><dd>4096 tokens</dd>
+        <dt>并行会话</dt><dd>1</dd>
+        <dt>推理线程</dt><dd>4</dd>
+        <dt>输出预留</dt><dd>512 tokens</dd>
+      </div>
+    </div>
+
+    <div class="section-head"><h2>设备概览</h2><span>LIVE STATUS</span></div>
+    <div class="grid-2">
+      <div class="stat"><div class="k">电池温度</div><div class="v">34.2°C</div></div>
+      <div class="stat"><div class="k">CPU 负载</div><div class="v">18%</div></div>
+      <div class="stat"><div class="k">内存占用</div><div class="v">3.8 GB</div></div>
+      <div class="stat"><div class="k">当前后端</div><div class="v" style="font-size:14px">未加载</div></div>
+    </div>
+
+    <div class="section-head"><h2>后端与硬件</h2><span>LOCAL PROBE</span></div>
+    <div class="card">
+      <div class="kv">
+        <dt>设备型号</dt><dd>Redmi K100 Pro Max</dd>
+        <dt>系统</dt><dd>Android 15 · API 35</dd>
+        <dt>ABI</dt><dd>arm64-v8a</dd>
+        <dt>Hexagon HTP</dt><dd>可尝试</dd>
+        <dt>Adreno OpenCL</dt><dd>可尝试</dd>
+      </div>
+    </div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <a class="nav-item" href="chat.html"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>对话</span></a>
+    <a class="nav-item" href="models.html"><svg class="ic"><use href="icons.svg#ic-tabler-package-outline"></use></svg><span>模型</span></a>
+    <a class="nav-item active" href="device.html"><svg class="ic"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg><span>设备</span></a>
+    <a class="nav-item" href="benchmark.html"><svg class="ic"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg><span>基准</span></a>
+    <a class="nav-item" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+  </nav>
+</body>
+</html>

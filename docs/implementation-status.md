@@ -1,7 +1,7 @@
 # PocketMoE 实现状态
 
 状态日期：2026-12-29。对应蓝图《PocketMoE 12G：开源端侧 AI 应用蓝图》的 v0.1 范围，
-当前版本 0.1.8（versionCode 9）。
+当前版本 0.1.9（versionCode 10）。
 
 ## 已落地的代码
 
@@ -110,3 +110,17 @@
 - 验证：`testCpuDebugUnitTest` 324 项通过（新增 `ContextCompressorTest` 17 项、`KvCacheModeTest` 2 项），0 失败；`lintCpuDebug` 0 error / 21 warning；Rust `cargo check --offline --target aarch64-linux-android` 通过并重新构建原生库；`assembleUnifiedRelease` 成功；`zipalign -P 16` 与 `apksigner verify` 通过（v3 签名，证书 SHA-256 `395462bd…0e8e6`）。
 - 发布包：`dist/PocketAI-0.1.8.apk`（arm64-v8a，36,076,748 B，SHA-256 `66442325e8791217eee8d8b28a1c625c2b59f61247be94aef7a997d372ef8960`）；GitHub Release `v0.1.8` 上传 `PocketAI-0.1.8.apk` 与 `SHA256SUMS.txt`。
 - 已安装 0.1.7 的用户：打开应用会通过内置在线更新检查到 `v0.1.8` 并弹窗提示更新；0.1.6 及更早版本不含在线更新逻辑，需手动安装 0.1.7 或更高版本。量化推理与长对话压缩质量待真机验证。
+
+## 2026-12-29 后续修复（已纳入 v0.1.9）— 知渊 ZHIYUAN 远程知识库适配
+
+- 新增 `RemoteProvider.ZHIYUAN`（知渊 ZHIYUAN）适配器：`POST {base}/api/search`（请求 `{kb_id, query, top_k}`，响应 `results[].{chunk_id, doc_title, seq, content, score}`）；`GET {base}/api/kbs` 把知识库名称/空值解析为 `kb_id`（默认 `kb_default`，按 baseUrl+输入缓存），未找到时列出可选知识库；根地址可容忍粘贴 `/api/search`、`/api/kbs`。
+- 针对用户反馈的知渊 `HTTP 405 该接口不支持 POST 方法`：选择「知渊 ZHIYUAN」并填写服务根地址即可（此前用通用 HTTP JSON 填根地址/GET 接口导致 POST 到不支持的方法）；通用适配器遇 405 增加改用知渊的提示，并补充解析 `doc_title`、`seq`。
+- 验证：`RemoteKnowledgeProtocolTest` 42 项通过（新增知渊端点/请求/响应/库列表/客户端解析与缓存/通用 405 提示等 10 项）；全量 `testCpuDebugUnitTest` **333 项通过**，0 失败。真机验证待完成。
+
+## 0.1.9 发布状态（2026-12-29）
+
+- 版本：`versionName 0.1.9`、`versionCode 10`；`CHANGELOG.md`、README、`docs/remote-knowledge.md` 已同步。
+- 内容：知渊 ZHIYUAN 远程知识库原生适配与 405 修复；保留 0.1.8 的 KV Cache 量化、前缀缓存、上下文压缩与在线更新；`design/pocketai-app/` 新增设计工作台用全页面 HTML 原型。
+- 验证：`testCpuDebugUnitTest` 333 项通过，0 失败；`RemoteKnowledgeProtocolTest` 42 项通过；`assembleUnifiedRelease` 成功；`zipalign -P 16` 与 `apksigner verify` 通过（v3 签名，证书 SHA-256 `395462bd…0e8e6`）。
+- 发布包：`dist/PocketAI-0.1.9.apk`（arm64-v8a，36,084,940 B，SHA-256 `f301e4c7cb3a930273a656910b8e6b1eea789811c8262ab29d83db0b71b37462`）；GitHub Release `v0.1.9` 上传 `PocketAI-0.1.9.apk` 与 `SHA256SUMS.txt`。
+- 已安装 0.1.7/0.1.8 的用户会通过内置在线更新收到 0.1.9 弹窗；0.1.6 及更早版本仍需手动安装 0.1.7 或更高版本。知渊真实路由器检索与界面回归待真机验证。

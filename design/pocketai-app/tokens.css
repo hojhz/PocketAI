@@ -1,0 +1,33 @@
+/* PocketAI · 设计变量（取自 app/src/main/kotlin/.../ui/UiKit.kt 的 COLOR_*） */
+:root {
+  --bg: #F4F6F3;
+  --surface: #FFFFFF;
+  --surface-soft: #EBF3EE;
+  --primary: #1B7A55;
+  --primary-dark: #0C714A;
+  --primary-soft: #E6F3EC;
+  --accent: #56C79B;
+  --text: #17241D;
+  --muted: #56655C;
+  --subtle: #5F6E65;
+  --border: #DCE7DF;
+  --line: #E7EFEA;
+  --warn: #8A4F12;
+  --warn-soft: #FFF3E3;
+  --error: #B02A35;
+  --error-soft: #FCECEF;
+  --blue: #2B5F9E;
+  --blue-soft: #EAF2FB;
+  --amber: #8A5310;
+  --amber-soft: #FFF1DF;
+
+  --radius-lg: 20px;
+  --radius: 16px;
+  --radius-sm: 12px;
+  --pill: 100px;
+
+  --sans: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --shadow-card: 0 1px 2px rgb(23 36 29 / .04), 0 10px 24px -20px rgb(23 36 29 / .35);
+  --shadow-nav: 0 12px 28px -18px rgb(23 36 29 / .35);
+}

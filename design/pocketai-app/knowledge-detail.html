@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>知识库详情 · PocketAI</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .doc-head { display: flex; align-items: flex-start; gap: 8px; }
+  .doc-head .name { flex: 1; font-size: 13px; font-weight: 600; line-height: 1.4; word-break: break-all; }
+</style>
+</head>
+<body>
+  <div class="statusbar"><span>09:41</span><span class="status-icons"><span class="signal-bars"><i></i><i></i><i></i><i></i></span><span class="mono tiny">5G</span><span class="battery">78</span></span></div>
+
+  <main class="content">
+    <a class="back-link" href="knowledge.html"><svg class="ic"><use href="icons.svg#ic-tabler-arrow-left-outline"></use></svg>返回知识库列表</a>
+    <div class="app-header" style="padding-top:0">
+      <div>
+        <h1>产品文档</h1>
+      </div>
+    </div>
+
+    <div class="chip-row">
+      <span class="chip">导入文档</span><span class="chip">粘贴文本</span><span class="chip">重建索引</span><span class="chip">重命名</span><span class="chip error">删除</span>
+    </div>
+    <div class="chip-row">
+      <span class="chip">＋ 绑定远程知识库</span><span class="chip">检索测试</span><span class="chip">检索调优</span>
+    </div>
+
+    <div class="section-head"><h2>远程知识库</h2><span>1 个绑定</span></div>
+    <div class="card">
+      <div class="between"><h3>默认知识库</h3><span class="pill green">已启用</span></div>
+      <div class="desc">知渊 ZHIYUAN · 知渊（路由器）</div>
+      <div class="desc">远程 ID：默认知识库 · Top 6 · 阈值 0.20 · 权重 1.00</div>
+      <div class="desc" style="color:var(--primary)">上次测试 12-29 19:02 · 成功 · 连接成功 · 返回 1 条</div>
+      <div class="chip-row"><span class="chip">测试连接</span><span class="chip muted">停用</span><span class="chip error">解绑</span></div>
+    </div>
+
+    <div class="section-head"><h2>文档</h2><span>6 篇</span></div>
+    <div class="card">
+      <div class="doc-head"><div class="name">部署手册.md</div><span class="tiny" style="color:var(--error);font-weight:600">删除</span></div>
+      <div class="desc">12.4 KB · 3240 字符 · 5 个块</div>
+    </div>
+    <div class="card">
+      <div class="doc-head"><div class="name">检索调优指南.md</div><span class="tiny" style="color:var(--error);font-weight:600">删除</span></div>
+      <div class="desc">8.1 KB · 2104 字符 · 4 个块</div>
+    </div>
+    <div class="card">
+      <div class="doc-head"><div class="name">Dify 接入说明.txt</div><span class="tiny" style="color:var(--error);font-weight:600">删除</span></div>
+      <div class="desc">3.2 KB · 890 字符 · 2 个块</div>
+    </div>
+    <div class="card">
+      <div class="doc-head"><div class="name">常见问题.md</div><span class="tiny" style="color:var(--error);font-weight:600">删除</span></div>
+      <div class="desc">6.7 KB · 1720 字符 · 3 个块</div>
+    </div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <a class="nav-item" href="chat.html"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>对话</span></a>
+    <a class="nav-item" href="models.html"><svg class="ic"><use href="icons.svg#ic-tabler-package-outline"></use></svg><span>模型</span></a>
+    <a class="nav-item" href="device.html"><svg class="ic"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg><span>设备</span></a>
+    <a class="nav-item" href="benchmark.html"><svg class="ic"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg><span>基准</span></a>
+    <a class="nav-item active" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+  </nav>
+</body>
+</html>

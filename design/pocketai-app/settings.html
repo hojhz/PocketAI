@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>设置 · PocketAI</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .nav-row { display: flex; align-items: center; gap: 10px; padding: 12px 2px; }
+  .nav-row + .nav-row { border-top: 1px solid var(--line); }
+  .nav-row .ic:last-child { color: var(--subtle); }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .radio-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .radio-row span { padding: 6px 12px; border-radius: 100px; font-size: 11px; color: var(--muted); background: var(--surface-soft); }
+  .radio-row span.on { background: var(--primary-soft); color: var(--primary-dark); font-weight: 600; box-shadow: inset 0 0 0 1px var(--primary); }
+</style>
+</head>
+<body>
+  <div class="statusbar"><span>09:41</span><span class="status-icons"><span class="signal-bars"><i></i><i></i><i></i><i></i></span><span class="mono tiny">5G</span><span class="battery">78</span></span></div>
+
+  <main class="content">
+    <div class="app-header">
+      <div>
+        <h1>设置</h1>
+      </div>
+      <span class="pill green header-action">✓ 自动保存</span>
+    </div>
+
+    <div class="section-head"><h2>推理后端</h2><span>NPU FIRST</span></div>
+    <div class="card">
+      <div class="seg" style="width:100%;justify-content:space-between"><span class="on">自动</span><span>Hexagon</span><span>OpenCL</span><span>CPU</span></div>
+      <div class="desc mt-8">自动按 Hexagon HTP0 → Adreno OpenCL → CPU 顺序加载；手动模式只尝试指定后端。</div>
+    </div>
+
+    <div class="section-head"><h2>推理参数</h2><span>12 GB SAFE</span></div>
+    <div class="card">
+      <div class="field-row">
+        <div class="field"><label>上下文长度</label><input class="input" value="4096"></div>
+        <div class="field"><label>最大输出 tokens</label><input class="input" value="512"></div>
+        <div class="field"><label>Temperature</label><input class="input" value="0.7"></div>
+        <div class="field"><label>Top P</label><input class="input" value="0.9"></div>
+        <div class="field"><label>重复惩罚</label><input class="input" value="1.1"></div>
+        <div class="field"><label>Min P</label><input class="input" value="0.05"></div>
+      </div>
+      <div class="field"><label>停止字符串</label><input class="input" placeholder="每行一个，可留空"></div>
+      <div class="field"><label>推理线程</label><div class="row"><span class="btn soft sm">自动（4）</span><span class="btn ghost sm">1</span><span class="btn ghost sm">2</span><span class="btn ghost sm">3</span></div></div>
+    </div>
+
+    <div class="section-head"><h2>投机解码</h2><span>MTP · 实验</span></div>
+    <div class="card">
+      <div class="between"><div><h3>启用 MTP 投机解码</h3><div class="desc">模型含 MTP 头时草拟多个 token，再由主模型批量验证。</div></div><span class="switch" role="switch" aria-checked="false"></span></div>
+      <div class="divider"></div>
+      <div class="bold small">每轮草拟 token 数</div>
+      <div class="radio-row"><span>1</span><span>2</span><span class="on">3</span></div>
+      <div class="desc mt-8">MTP 统计：草稿回合 0 · 接受 0 · 自动回退：未触发</div>
+    </div>
+
+    <div class="section-head"><h2>缓存与上下文</h2><span>KV · PREFIX · COMPRESS</span></div>
+    <div class="card">
+      <h3>KV Cache 量化</h3>
+      <div class="desc">Q8_0 约省一半 KV 内存；Q4_0 更省但精度损失更大。量化模式启用 Flash Attention，初始化失败自动回退 F16。下次加载模型生效。</div>
+      <div class="radio-row"><span class="on">自动</span><span>F16</span><span>Q8_0</span><span>Q4_0</span></div>
+      <div class="desc mt-8">自动：CPU 用 Q8_0，Hexagon / OpenCL 保持 F16。</div>
+      <div class="divider"></div>
+      <div class="switch-row"><div class="grow"><div class="bold small">启用前缀缓存</div><div class="desc">复用同会话 KV 前缀；释放时写盘，下次同模型/后端/上下文/KV 类型恢复。MTP 开启时仍禁用。</div></div><span class="switch on" role="switch" aria-checked="true"></span></div>
+      <div class="switch-row"><div class="grow"><div class="bold small">启用上下文压缩</div><div class="desc">超预算时把较早消息压缩为提取式摘要并校验 token 预算；不调用模型、不写回会话。</div></div><span class="switch on" role="switch" aria-checked="true"></span></div>
+    </div>
+
+    <div class="section-head"><h2>系统提示词</h2></div>
+    <div class="card">
+      <textarea class="input" rows="3" placeholder="全局系统提示词（可选）">你是一个乐于助人的中文 AI 助手。请准确、简洁、自然地回答用户的问题。</textarea>
+      <div class="desc mt-6">只影响后续轮次；与预设提示词合并使用。</div>
+    </div>
+
+    <div class="section-head"><h2>工具调用</h2><span>LOCAL TOOLS</span></div>
+    <div class="card">
+      <div class="switch-row"><div class="grow"><div class="bold small">计算器</div><div class="desc">四则运算、括号、百分比与大数</div></div><span class="switch on"></span></div>
+      <div class="switch-row"><div class="grow"><div class="bold small">日期时间</div><div class="desc">读取本机时区的时间</div></div><span class="switch on"></span></div>
+      <div class="switch-row"><div class="grow"><div class="bold small">联网搜索</div><div class="desc">默认关闭；手动开启后使用公开搜索页</div></div><span class="switch"></span></div>
+      <div class="switch-row"><div class="grow"><div class="bold small">知识库检索</div><div class="desc">本地文档与已绑定的远程知识库</div></div><span class="switch on"></span></div>
+    </div>
+
+    <div class="section-head"><h2>知识库、预设与备份</h2><span>LOCAL DATA</span></div>
+    <div class="card">
+      <a class="nav-row" href="knowledge.html"><div class="lead" style="width:32px;height:32px;border-radius:10px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center"><svg class="ic sm"><use href="icons.svg#ic-tabler-database-outline"></use></svg></div><div class="grow"><div class="bold" style="font-size:13px">知识库</div><div class="desc">本地文档与远程知识库绑定、检索测试、调优</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></a>
+      <div class="divider" style="margin:0"></div>
+      <a class="nav-row" href="presets.html"><div class="lead" style="width:32px;height:32px;border-radius:10px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center"><svg class="ic sm"><use href="icons.svg#ic-tabler-book-outline"></use></svg></div><div class="grow"><div class="bold" style="font-size:13px">预设助手</div><div class="desc">内置翻译、总结、润色等模板；支持导入 SKILL.md / ZIP</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></a>
+      <div class="divider" style="margin:0"></div>
+      <a class="nav-row" href="backup.html"><div class="lead" style="width:32px;height:32px;border-radius:10px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center"><svg class="ic sm"><use href="icons.svg#ic-tabler-upload-outline"></use></svg></div><div class="grow"><div class="bold" style="font-size:13px">备份与恢复</div><div class="desc">导出 / 导入设置、会话、预设与知识库</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></a>
+    </div>
+
+    <div class="section-head"><h2>对话语音</h2></div>
+    <div class="card">
+      <a class="nav-row" href="tts.html" style="padding:2px"><div class="lead" style="width:32px;height:32px;border-radius:10px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center"><svg class="ic sm"><use href="icons.svg#ic-tabler-player-play-outline"></use></svg></div><div class="grow"><div class="bold" style="font-size:13px">声音设置</div><div class="desc">ZipVoice 离线语音 · 对话内自动回复</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></a>
+    </div>
+
+    <div class="section-head"><h2>隐私与权限</h2><span>OFFLINE</span></div>
+    <div class="card soft"><div class="small muted">推理在本地完成；仅启动检查更新、主动下载模型、开启联网搜索、绑定远程知识库时联网。无账号、无遥测、无默认崩溃上传。</div></div>
+
+    <div style="text-align:center;padding:16px 0 8px;font-family:var(--mono);font-size:10.5px;color:var(--muted);font-weight:600">POCKETAI 0.1.9 · APACHE-2.0</div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <a class="nav-item" href="chat.html"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>对话</span></a>
+    <a class="nav-item" href="models.html"><svg class="ic"><use href="icons.svg#ic-tabler-package-outline"></use></svg><span>模型</span></a>
+    <a class="nav-item" href="device.html"><svg class="ic"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg><span>设备</span></a>
+    <a class="nav-item" href="benchmark.html"><svg class="ic"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg><span>基准</span></a>
+    <a class="nav-item active" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+  </nav>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>声音设置 · PocketAI</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .tts-head { padding: 0 2px 12px; }
+  .tts-head h1 { font-size: 23px; font-weight: 700; letter-spacing: -.02em; }
+  .tts-head .sub { font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+  .slider-row { margin-top: 12px; }
+  .slider-row .top { display: flex; justify-content: space-between; font-size: 11.5px; }
+  .slider { height: 4px; border-radius: 100px; background: var(--line); margin-top: 8px; position: relative; }
+  .slider i { position: absolute; left: 0; top: 0; bottom: 0; width: 48%; border-radius: inherit; background: var(--primary); }
+  .slider i::after { content: ""; position: absolute; right: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 2px solid var(--primary); }
+</style>
+</head>
+<body>
+  <div class="statusbar"><span>09:41</span><span class="status-icons"><span class="signal-bars"><i></i><i></i><i></i><i></i></span><span class="mono tiny">5G</span><span class="battery">78</span></span></div>
+
+  <main class="content">
+    <a class="back-link" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-arrow-left-outline"></use></svg>返回设置</a>
+    <div class="tts-head">
+      <h1>声音设置</h1>
+    </div>
+
+    <div class="note-banner">请先导入 ZipVoice 模型文件夹，或在「模型 → 在线模型」下载声音模型。</div>
+    <div class="callout">12 GB 单引擎策略：文本模型与语音模型不同时驻留，合成前会释放文本会话，结束后重新加载。</div>
+
+    <div class="section-head"><h2>ZipVoice 模型</h2><span>LOCAL</span></div>
+    <div class="card">
+      <div class="row">
+        <div class="grow"><h3>ZipVoice 模型</h3><div class="desc">尚未导入模型</div></div>
+        <span class="btn soft sm">导入模型文件夹</span>
+      </div>
+      <div class="divider"></div>
+      <div class="desc">支持 SAF 选择解压后的模型目录；也可在模型页下载声音模型。</div>
+    </div>
+
+    <div class="section-head"><h2>音色参考</h2></div>
+    <div class="card">
+      <div class="between"><h3>参考音频</h3><span class="btn ghost sm">导入 WAV</span></div>
+      <div class="desc">请先导入模型文件夹。</div>
+      <div class="field"><label>参考音频对应的原文</label><textarea class="input" rows="2" placeholder="参考音频对应的原文"></textarea></div>
+      <div class="desc mt-6">原文需与参考音频逐字对应，用于对齐音色与发音。</div>
+    </div>
+
+    <div class="section-head"><h2>生成语音</h2><span>TEST</span></div>
+    <div class="card">
+      <textarea class="input" rows="3" placeholder="输入要合成的话，例如：你好，这里是 PocketAI 本地语音合成。"></textarea>
+      <div class="slider-row">
+        <div class="top"><span class="bold">语速</span><span class="mono">1.00×</span></div>
+        <div class="slider"><i></i></div>
+      </div>
+      <div class="slider-row">
+        <div class="top"><span class="bold">采样步数</span><span class="mono">4</span></div>
+        <div class="slider"><i style="width:28%"></i></div>
+      </div>
+      <div class="slider-row">
+        <div class="top"><span class="bold">ONNX 推理线程</span><span class="mono">2</span></div>
+        <div class="slider"><i style="width:55%"></i></div>
+      </div>
+      <div class="row mt-14">
+        <span class="btn primary"><svg class="ic sm"><use href="icons.svg#ic-tabler-player-play-outline"></use></svg>生成语音</span>
+        <span class="btn ghost">试听</span>
+      </div>
+      <div class="desc mt-10">加载耗时、合成耗时与实时率会显示在这里。</div>
+    </div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <a class="nav-item active" href="chat.html"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>对话</span></a>
+    <a class="nav-item" href="models.html"><svg class="ic"><use href="icons.svg#ic-tabler-package-outline"></use></svg><span>模型</span></a>
+    <a class="nav-item" href="device.html"><svg class="ic"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg><span>设备</span></a>
+    <a class="nav-item" href="benchmark.html"><svg class="ic"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg><span>基准</span></a>
+    <a class="nav-item" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+  </nav>
+</body>
+</html>

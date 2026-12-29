@@ -1,5 +1,13 @@
 # 更新日志
 
+## v0.1.9 — 开发预览（知渊 ZHIYUAN 远程知识库适配）
+
+- 新增「知渊 ZHIYUAN」远程知识库平台（`RemoteProvider.ZHIYUAN`）：地址填服务根地址（如 `http://192.168.5.2:18760`，粘贴完整 `/api/search`、`/api/kbs` 会自动归一化）；检索走 `POST {base}/api/search`，请求体 `{kb_id, query, top_k}`，解析 `results[].{chunk_id, doc_title, seq, content, score}`；远程知识库填 id 或名称/留空均可，名称经 `GET {base}/api/kbs` 解析为 `kb_id` 并按 baseUrl+输入缓存（默认 `kb_default` 可跳过列表请求）；未找到名称时列出可用知识库
+- 修复知渊等自建知识库绑定时报 `HTTP 405: 该接口不支持 POST 方法`：通用 HTTP JSON 仍按完整 POST 地址发送（遇到 405 会在错误信息里提示改用「知渊 ZHIYUAN」并填服务根地址）；通用解析补充 `doc_title` 标题与 `seq` 块号
+- 连接弹窗/文档补充知渊地址与知识库填写说明；新增知渊协议与客户端解析单测
+- 新增 `design/pocketai-app/`：10 个 App 页面 + 索引的可编辑 HTML 原型（对齐当前配色与页面结构），供设计工作台预览与调整
+- 版本号升级：`versionName 0.1.9`、`versionCode 10`；已安装 0.1.7/0.1.8 的用户会通过内置在线更新收到 0.1.9 弹窗
+
 ## v0.1.8 — 开发预览（KV Cache 量化、前缀缓存与上下文压缩）
 
 - 可配置 KV Cache 量化：设置 → 缓存与上下文的 `KV Cache 量化` 可选「自动（CPU Q8_0 / 其它 F16，保持原有默认）」「F16（关闭）」「Q8_0」「Q4_0」；显式量化模式对所有后端尝试启用 Flash Attention + `offload_kqv`，初始化失败自动回退 F16/AUTO 一次，实际生效类型用于缓存键。下次加载模型生效

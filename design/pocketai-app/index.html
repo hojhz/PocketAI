@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>全部页面 · PocketAI</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .index-card { display: flex; align-items: center; gap: 12px; }
+  .index-card .no { width: 30px; height: 30px; border-radius: 10px; background: var(--primary-soft); color: var(--primary-dark); font: 600 12px var(--mono); display: flex; align-items: center; justify-content: center; flex: none; }
+</style>
+</head>
+<body>
+  <div class="statusbar"><span>09:41</span><span class="status-icons"><span class="signal-bars"><i></i><i></i><i></i><i></i></span><span class="mono tiny">5G</span><span class="battery">78</span></span></div>
+
+  <main class="content">
+    <div class="app-header">
+      <div>
+        <h1>全部页面</h1>
+      </div>
+      <span class="pill green header-action">10 屏</span>
+    </div>
+
+    <div class="callout">右侧设计工作台会自动列出本目录所有 HTML 屏。点击下面任一项可在当前设备框打开；所有页面共享 <b>tokens.css</b> 与 <b>app.css</b>，修改后同目录自动刷新。</div>
+
+    <a class="card tap index-card" href="chat.html" style="margin-top:12px"><span class="no">01</span><div class="grow"><h3>对话</h3><div class="desc">空状态卡片、消息示例、快捷工具、输入框与发送按钮</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></a>
+    <div class="card tap index-card" onclick="location.href='models.html'"><span class="no">02</span><div class="grow"><h3>模型</h3><div class="desc">在线模型、MTP 模型、导入/链接添加、本机模型与存储占用</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></div>
+    <div class="card tap index-card" onclick="location.href='device.html'"><span class="no">03</span><div class="grow"><h3>设备</h3><div class="desc">设备概览、自动回退链路、12GB 安全预设、硬件探测</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></div>
+    <div class="card tap index-card" onclick="location.href='benchmark.html'"><span class="no">04</span><div class="grow"><h3>基准</h3><div class="desc">最近一次测试、5 轮稳定性、统计、配置与最近记录</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></div>
+    <div class="card tap index-card" onclick="location.href='settings.html'"><span class="no">05</span><div class="grow"><h3>设置</h3><div class="desc">推理后端与参数、MTP、缓存与上下文、提示词、工具、数据入口</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></div>
+    <div class="card tap index-card" onclick="location.href='tts.html'"><span class="no">06</span><div class="grow"><h3>声音设置</h3><div class="desc">ZipVoice 模型、音色参考、生成语音与参数滑块</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></div>
+    <div class="card tap index-card" onclick="location.href='knowledge.html'"><span class="no">07</span><div class="grow"><h3>知识库</h3><div class="desc">本地知识库、远程服务、远程绑定与提示</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></div>
+    <div class="card tap index-card" onclick="location.href='knowledge-detail.html'"><span class="no">08</span><div class="grow"><h3>知识库详情</h3><div class="desc">操作条、远程绑定卡片、文档列表</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></div>
+    <div class="card tap index-card" onclick="location.href='presets.html'"><span class="no">09</span><div class="grow"><h3>预设助手</h3><div class="desc">新建/导入预设、内置与自定义预设卡片</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></div>
+    <div class="card tap index-card" onclick="location.href='backup.html'"><span class="no">10</span><div class="grow"><h3>备份与恢复</h3><div class="desc">备份内容、导出、恢复入口与当前数据摘要</div></div><svg class="ic sm"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <a class="nav-item" href="chat.html"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>对话</span></a>
+    <a class="nav-item" href="models.html"><svg class="ic"><use href="icons.svg#ic-tabler-package-outline"></use></svg><span>模型</span></a>
+    <a class="nav-item" href="device.html"><svg class="ic"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg><span>设备</span></a>
+    <a class="nav-item" href="benchmark.html"><svg class="ic"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg><span>基准</span></a>
+    <a class="nav-item" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+  </nav>
+</body>
+</html>

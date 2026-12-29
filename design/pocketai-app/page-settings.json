@@ -1,0 +1,71 @@
+{
+  "screens": {
+    "chat.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "models.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "device.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "settings.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "tts.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "benchmark.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "knowledge.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "knowledge-detail.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "presets.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "backup.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "index.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    }
+  },
+  "format": "dsh-design-studio/page-settings@1"
+}

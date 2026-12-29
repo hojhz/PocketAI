@@ -649,7 +649,7 @@ class KnowledgeFragment : Fragment() {
                 ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
             }
             form.addView(connectorSpinner)
-            form.addView(dialogFieldLabel(ctx, "远程知识库 ID（Dify 数据集 ID / FastGPT datasetId / RAGFlow 数据集 ID；通用接口可留空）"))
+            form.addView(dialogFieldLabel(ctx, "远程知识库 ID（Dify 数据集 ID / FastGPT datasetId / RAGFlow 数据集 ID；知渊填知识库 ID 或名称，如 kb_default / 默认知识库，可留空；通用接口可留空）"))
             val remoteIdInput = dialogInput(ctx, "远程知识库 ID")
             form.addView(remoteIdInput)
             form.addView(dialogFieldLabel(ctx, "显示名称（可选，默认使用连接名）"))
@@ -690,7 +690,9 @@ class KnowledgeFragment : Fragment() {
                     return@setOnClickListener
                 }
                 val remoteId = remoteIdInput.text.toString().trim()
-                if (connector.provider != RemoteProvider.GENERIC && remoteId.isEmpty()) {
+                if (connector.provider in setOf(RemoteProvider.DIFY, RemoteProvider.FASTGPT, RemoteProvider.RAGFLOW) &&
+                    remoteId.isEmpty()
+                ) {
                     errorView.text = "请填写远程知识库 ID（${connector.provider.label} 必填）"
                     errorView.visibility = View.VISIBLE
                     return@setOnClickListener
@@ -805,7 +807,7 @@ class KnowledgeFragment : Fragment() {
         form.addView(dialogFieldLabel(ctx, "服务地址"))
         val urlInput = dialogInput(
             ctx,
-            "https://api.dify.ai/v1 或 http://192.168.1.10:9380",
+            "https://api.dify.ai/v1 或 http://192.168.5.2:18760",
             existing?.baseUrl.orEmpty(),
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
         )
@@ -820,7 +822,7 @@ class KnowledgeFragment : Fragment() {
         form.addView(keyInput)
         form.addView(
             ctx.label(
-                "地址说明：Dify 填到 /v1；FastGPT / RAGFlow 填服务根地址；通用 HTTP JSON 填完整检索地址（POST）。支持 https:// 与 http:// 局域网地址（HTTP 为明文传输，建议仅在可信网络使用）；请求不带密钥时 API Key 可留空。",
+                "地址说明：Dify 填到 /v1；FastGPT / RAGFlow / 知渊填服务根地址（知渊如 http://192.168.5.2:18760，不含 /api/search，填完整地址也会自动处理）；通用 HTTP JSON 填完整检索地址（POST）。支持 https:// 与 http:// 局域网地址（HTTP 为明文传输，建议仅在可信网络使用）；请求不带密钥时 API Key 可留空。",
                 10.5f,
                 COLOR_MUTED,
             ).apply { setPadding(0, ctx.dp(8), 0, 0) },

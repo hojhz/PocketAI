@@ -15,7 +15,8 @@ enum class RemoteProvider(val id: String, val label: String) {
     GENERIC("generic", "通用 HTTP JSON"),
     DIFY("dify", "Dify"),
     FASTGPT("fastgpt", "FastGPT"),
-    RAGFLOW("ragflow", "RAGFlow");
+    RAGFLOW("ragflow", "RAGFlow"),
+    ZHIYUAN("zhiyuan", "知渊 ZHIYUAN");
 
     companion object {
         /** 未知 / 空 / null → [GENERIC]；大小写与首尾空白不敏感。 */
@@ -66,6 +67,9 @@ data class RemoteHit(
     val text: String,
     val score: Double? = null,     // 归一化到 0..1；提供方没给分时为 null
 )
+
+/** 知渊知识库列表条目（[id] 是检索接口需要的 `kb_id`）。 */
+data class RemoteKbRef(val id: String, val name: String)
 
 /** 一次远程检索的请求参数。[timeoutMs] 写入 [HttpSpec.timeoutMs]，由传输层裁剪为连接/读取超时；协议层不另建线程计时。 */
 data class RemoteSearchRequest(
@@ -201,11 +205,18 @@ class UrlConnectionHttpTransport : HttpTransport {
  * 调用方（如统一检索服务）负责按绑定配置的超时取消协程。任何失败都以 [RemoteKnowledgeException] 抛出。
  */
 class RemoteKnowledgeClient(private val transport: HttpTransport = UrlConnectionHttpTransport()) {
+    private val zhiyuanKbCache = HashMap<String, String>()
+
     @Throws(RemoteKnowledgeException::class)
     fun retrieve(request: RemoteSearchRequest): RemoteSearchResponse {
         val startedAt = System.nanoTime()
+        val effectiveRequest = try {
+            if (request.provider == RemoteProvider.ZHIYUAN) resolveZhiyuanKb(request) else request
+        } catch (e: IllegalArgumentException) {
+            throw RemoteKnowledgeException(e.message ?: "请求参数不合法")
+        }
         val spec = try {
-            RemoteKnowledgeProtocol.buildRequest(request)
+            RemoteKnowledgeProtocol.buildRequest(effectiveRequest)
         } catch (e: IllegalArgumentException) {
             throw RemoteKnowledgeException(e.message ?: "请求参数不合法")
         }
@@ -223,18 +234,23 @@ class RemoteKnowledgeClient(private val transport: HttpTransport = UrlConnection
             } else {
                 "HTTP ${response.statusCode}: $summary"
             }
-            throw RemoteKnowledgeException(message, response.statusCode)
+            val hint = if (response.statusCode == 405 && effectiveRequest.provider == RemoteProvider.GENERIC) {
+                "（该地址不接受 POST；若是知渊知识库，请把连接平台改为「知渊 ZHIYUAN」并填写服务根地址）"
+            } else {
+                ""
+            }
+            throw RemoteKnowledgeException(message + hint, response.statusCode)
         }
         val parsed = try {
-            RemoteKnowledgeProtocol.parseHits(request.provider, response.body)
+            RemoteKnowledgeProtocol.parseHits(effectiveRequest.provider, response.body)
         } catch (e: IllegalArgumentException) {
             throw RemoteKnowledgeException(e.message ?: "响应解析失败", response.statusCode)
         } catch (e: RuntimeException) {
             throw RemoteKnowledgeException("响应解析失败：${e.message ?: e.javaClass.simpleName}", response.statusCode)
         }
         val rawCount = parsed.size
-        val limited = if (request.topK <= 0) emptyList() else parsed.take(request.topK)
-        val threshold = request.scoreThreshold
+        val limited = if (effectiveRequest.topK <= 0) emptyList() else parsed.take(effectiveRequest.topK)
+        val threshold = effectiveRequest.scoreThreshold
         val hits = if (threshold > 0.0) {
             limited.filter { hit -> hit.score == null || hit.score >= threshold }
         } else {
@@ -242,6 +258,49 @@ class RemoteKnowledgeClient(private val transport: HttpTransport = UrlConnection
         }
         val latencyMs = (System.nanoTime() - startedAt) / 1_000_000L
         return RemoteSearchResponse(hits, latencyMs, rawCount)
+    }
+
+    /**
+     * 知渊的 `/api/search` 需要内部知识库 id（`kb_id`），而用户可能填写名称（如「默认知识库」）
+     * 或留空（默认 `kb_default`）。这里按 `GET /api/kbs` 解析 id，并按 baseUrl+输入缓存结果。
+     */
+    private fun resolveZhiyuanKb(request: RemoteSearchRequest): RemoteSearchRequest {
+        val requested = request.remoteBaseId.trim().ifEmpty { "kb_default" }
+        if (requested == "kb_default") return request.copy(remoteBaseId = requested)
+        val base = RemoteKnowledgeProtocol.normalizeBaseUrl(request.baseUrl, RemoteProvider.ZHIYUAN)
+        val cacheKey = "$base\n$requested"
+        synchronized(zhiyuanKbCache) { zhiyuanKbCache[cacheKey] }?.let { return request.copy(remoteBaseId = it) }
+        val headers = LinkedHashMap<String, String>()
+        headers["Accept"] = "application/json"
+        headers["User-Agent"] = "PocketAI/1.0"
+        request.apiKey?.trim()?.takeIf { it.isNotEmpty() }?.let { headers["Authorization"] = "Bearer $it" }
+        val spec = HttpSpec("GET", "$base/api/kbs", headers, null, request.timeoutMs)
+        val response = try {
+            transport.execute(spec)
+        } catch (e: RemoteKnowledgeException) {
+            throw e
+        } catch (e: Exception) {
+            throw RemoteKnowledgeException("网络请求失败：${e.message ?: e.javaClass.simpleName}")
+        }
+        if (response.statusCode !in 200..299) {
+            val summary = RemoteKnowledgeProtocol.errorSummary(response.body)
+            val message = if (summary.isEmpty()) "HTTP ${response.statusCode}" else "HTTP ${response.statusCode}: $summary"
+            throw RemoteKnowledgeException("读取知渊知识库列表失败：$message", response.statusCode)
+        }
+        val kbs = try {
+            RemoteKnowledgeProtocol.parseZhiyuanKbs(response.body)
+        } catch (e: IllegalArgumentException) {
+            throw RemoteKnowledgeException(e.message ?: "知渊知识库列表解析失败", response.statusCode)
+        }
+        val resolved = kbs.firstOrNull { it.id == requested }
+            ?: kbs.firstOrNull { it.name.equals(requested, ignoreCase = true) }
+            ?: throw RemoteKnowledgeException(
+                "知渊知识库中未找到「$requested」；可选：" +
+                    kbs.joinToString("、") { "${it.name}(${it.id})" }.ifBlank { "无" },
+                response.statusCode,
+            )
+        synchronized(zhiyuanKbCache) { zhiyuanKbCache[cacheKey] = resolved.id }
+        return request.copy(remoteBaseId = resolved.id)
     }
 
     @Throws(RemoteKnowledgeException::class)
@@ -264,6 +323,11 @@ object RemoteKnowledgeProtocol {
     private const val USER_AGENT = "PocketAI/1.0"
     private const val UNKNOWN_DOCUMENT = "未知文档"
     private const val MAX_ERROR_SUMMARY = 160
+    private val REQUIRED_REMOTE_ID_PROVIDERS = setOf(
+        RemoteProvider.DIFY,
+        RemoteProvider.FASTGPT,
+        RemoteProvider.RAGFLOW,
+    )
 
     // ------------------------------------------------------------- URL helpers
 
@@ -279,7 +343,17 @@ object RemoteKnowledgeProtocol {
      */
     internal fun normalizeBaseUrl(raw: String, provider: RemoteProvider): String {
         val trimmed = requireHttpUrl(raw)
-        return if (provider == RemoteProvider.GENERIC) trimmed else stripTrailingSlash(trimmed)
+        if (provider == RemoteProvider.GENERIC) return trimmed
+        var base = stripTrailingSlash(trimmed)
+        if (provider == RemoteProvider.ZHIYUAN) {
+            // 既接受服务根地址，也容忍用户粘贴完整的 /api/search 或 /api/kbs。
+            for (suffix in listOf("/api/search", "/api/kbs")) {
+                if (base.endsWith(suffix, ignoreCase = true)) {
+                    base = stripTrailingSlash(base.dropLast(suffix.length))
+                }
+            }
+        }
+        return base
     }
 
     /** 计算检索接口的完整 URL。GENERIC 直接返回规范化后的 baseUrl，不追加任何路径。 */
@@ -290,6 +364,7 @@ object RemoteKnowledgeProtocol {
                 "$base/datasets/${URLEncoder.encode(remoteBaseId, "UTF-8")}/retrieve"
             RemoteProvider.FASTGPT -> "$base/api/core/dataset/searchTest"
             RemoteProvider.RAGFLOW -> "$base/api/v1/retrieval"
+            RemoteProvider.ZHIYUAN -> "$base/api/search"
             RemoteProvider.GENERIC -> base
         }
     }
@@ -306,7 +381,7 @@ object RemoteKnowledgeProtocol {
         val provider = request.provider
         val baseUrl = normalizeBaseUrl(request.baseUrl, provider)
         val remoteBaseId = request.remoteBaseId.trim()
-        if (provider != RemoteProvider.GENERIC && remoteBaseId.isEmpty()) {
+        if (provider in REQUIRED_REMOTE_ID_PROVIDERS && remoteBaseId.isEmpty()) {
             throw IllegalArgumentException("${provider.label} 需要提供远程知识库 ID")
         }
         val url = endpointFor(provider, baseUrl, remoteBaseId)
@@ -355,6 +430,11 @@ object RemoteKnowledgeProtocol {
                 map["score_threshold"] = request.scoreThreshold
                 map
             }
+            RemoteProvider.ZHIYUAN -> linkedMapOf<String, Any?>(
+                "kb_id" to remoteBaseId.ifEmpty { "kb_default" },
+                "query" to request.query,
+                "top_k" to request.topK,
+            )
         }
         return HttpSpec("POST", url, headers, MiniJson.stringify(body), request.timeoutMs)
     }
@@ -370,6 +450,7 @@ object RemoteKnowledgeProtocol {
         RemoteProvider.DIFY -> parseDify(json)
         RemoteProvider.FASTGPT -> parseFastGpt(json)
         RemoteProvider.RAGFLOW -> parseRagflow(json)
+        RemoteProvider.ZHIYUAN -> parseZhiyuan(json)
         RemoteProvider.GENERIC -> parseGeneric(json)
     }
 
@@ -523,7 +604,7 @@ object RemoteKnowledgeProtocol {
             val remoteId = firstNonBlankString(item["id"], item["chunk_id"], item["document_id"])
                 ?: index.toString()
             val chunkIndex = (
-                intValue(firstPresent(item, "chunkIndex", "chunk_index", "position")) ?: index
+                intValue(firstPresent(item, "chunkIndex", "chunk_index", "position", "seq")) ?: index
                 ).coerceAtLeast(0)
             val score = normalizeScore(
                 doubleValue(firstPresent(item, "score", "similarity", "relevance", "confidence")),
@@ -537,6 +618,59 @@ object RemoteKnowledgeProtocol {
                     score = score,
                 ),
             )
+        }
+        return hits
+    }
+
+    // -------------------------------------------------------------- ZHIYUAN
+
+    /**
+     * 解析知渊 `/api/kbs` 返回的 `{"items":[{"id","name",...}]}`；供客户端把名称解析为 kb_id。
+     *
+     * @throws IllegalArgumentException JSON 非法、缺少 items 或返回错误 payload
+     */
+    fun parseZhiyuanKbs(json: String): List<RemoteKbRef> {
+        val root = parseObject(json, "知渊")
+        payloadError(root)?.let { throw IllegalArgumentException("知渊返回错误：$it") }
+        val items = root["items"] as? List<*>
+            ?: ((root["data"] as? Map<*, *>)?.get("items") as? List<*>)
+            ?: run {
+                val detail = firstNonBlankString(root["message"], root["msg"])
+                if (detail != null) throw IllegalArgumentException("知渊返回错误：$detail")
+                throw IllegalArgumentException("知渊响应格式错误：缺少 items 数组")
+            }
+        return items.mapNotNull { raw ->
+            val item = raw as? Map<*, *> ?: return@mapNotNull null
+            val id = firstNonBlankString(item["id"], item["kb_id"]) ?: return@mapNotNull null
+            val name = firstNonBlankString(item["name"], item["title"]) ?: id
+            RemoteKbRef(id, name)
+        }
+    }
+
+    /** 解析知渊 `/api/search` 返回的 `{"query","took_ms","results":[{chunk_id,doc_title,seq,content,score}]}`。 */
+    private fun parseZhiyuan(json: String): List<RemoteHit> {
+        val root = parseObject(json, "知渊")
+        payloadError(root)?.let { throw IllegalArgumentException("知渊返回错误：$it") }
+        val results = root["results"] as? List<*> ?: run {
+            val detail = firstNonBlankString(root["message"], root["msg"])
+            if (detail != null) throw IllegalArgumentException("知渊返回错误：$detail")
+            throw IllegalArgumentException("知渊响应格式错误：缺少 results 数组")
+        }
+        val hits = ArrayList<RemoteHit>(results.size)
+        results.forEachIndexed { index, raw ->
+            val item = raw as? Map<*, *> ?: return@forEachIndexed
+            val content = firstNonBlankText(item["content"], item["snippet"]) ?: return@forEachIndexed
+            val documentName = firstNonBlankString(
+                item["doc_title"],
+                item["docTitle"],
+                item["title"],
+                item["docName"],
+            ) ?: UNKNOWN_DOCUMENT
+            val remoteId = firstNonBlankString(item["chunk_id"], item["chunkId"], item["id"], item["doc_id"])
+                ?: index.toString()
+            val chunkIndex = (intValue(item["seq"]) ?: index).coerceAtLeast(0)
+            val score = normalizeScore(doubleValue(item["score"]))
+            hits.add(RemoteHit(remoteId, documentName, chunkIndex, content, score))
         }
         return hits
     }
@@ -575,6 +709,8 @@ object RemoteKnowledgeProtocol {
             item["documentName"],
             item["document_name"],
             item["docName"],
+            item["doc_title"],
+            item["docTitle"],
             item["title"],
             item["sourceName"],
         )

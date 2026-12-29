@@ -6,9 +6,9 @@ PocketAI是一个面向小内存 Android 旗舰手机的本地大模型运行时
 
 ## 当前状态
 
-`v0.1.8` 开发预览（`versionCode 9`）。在 v0.1.7（**应用内在线更新**：启动检查 GitHub Release、更新弹窗、下载校验后调用系统安装器）基础上，新增
-**KV Cache 量化 / 前缀缓存 / 上下文压缩**：设置页可选择 KV Cache 自动/F16/Q8_0/Q4_0（量化失败自动回退 F16）；前缀缓存可开关且缓存键包含后端/上下文/实际 KV 类型；超预算时自动把较早消息压缩为确定性提取式摘要并校验 token 预算。
-详细说明见 [docs/cache-and-context.md](docs/cache-and-context.md)、[docs/online-update.md](docs/online-update.md)、[docs/remote-knowledge.md](docs/remote-knowledge.md) 与 [docs/skill-import.md](docs/skill-import.md)；
+`v0.1.9` 开发预览（`versionCode 10`）。在 v0.1.8（**KV Cache 量化 / 前缀缓存 / 上下文压缩**、应用内在线更新、远程知识库、Skill 导入）基础上，新增
+**「知渊 ZHIYUAN」远程知识库原生适配**：地址填服务根地址，自动通过 `GET /api/kbs` 把知识库名称解析为 `kb_id`，检索走 `POST /api/search`；修复使用通用 HTTP JSON 绑定知渊时出现的 `HTTP 405 该接口不支持 POST 方法`。
+详细说明见 [docs/remote-knowledge.md](docs/remote-knowledge.md)、[docs/cache-and-context.md](docs/cache-and-context.md)、[docs/online-update.md](docs/online-update.md) 与 [docs/skill-import.md](docs/skill-import.md)；
 JVM 单测与构建结果见 [docs/implementation-status.md](docs/implementation-status.md)，真机验证尚未执行。
 
 | 能力 | 状态 |
@@ -28,7 +28,7 @@ JVM 单测与构建结果见 [docs/implementation-status.md](docs/implementation
 | 内置基准测试与 JSON 报告导出 | 已实现 |
 | 推理本地运行、无账号、无遥测、无模型捆绑 | 推理不联网；仅启动时检查 GitHub 更新、用户主动下载模型/联网搜索/绑定并调用远程知识库时使用 INTERNET |
 | 预设助手 / 提示词模板（内置 7 个 + 自定义增删改、按会话应用；支持「导入预设」导入提示词型 Skill：SKILL.md / ZIP） | v0.1.6 已实现，待真机验证；仅提示词型，不执行脚本 |
-| 知识库 / RAG（TXT/MD/DOCX/HTML、粘贴文本、SQLite + FTS4 bigram、Top-K 引用；可绑定 Dify / FastGPT / RAGFlow / 通用 HTTP JSON 远程知识库，统一检索+加权 RRF 融合+调优面板） | 本地部分 v0.1.1 已实现；远程绑定与检索调优 v0.1.6 已实现，见 [docs/remote-knowledge.md](docs/remote-knowledge.md)，均待真机验证；PDF 与 embedding 模型未实现 |
+| 知识库 / RAG（TXT/MD/DOCX/HTML、粘贴文本、SQLite + FTS4 bigram、Top-K 引用；可绑定 Dify / FastGPT / RAGFlow / 知渊 ZHIYUAN / 通用 HTTP JSON 远程知识库，统一检索+加权 RRF 融合+调优面板） | 本地部分 v0.1.1 已实现；远程绑定与检索调优 v0.1.6 已实现；知渊原生适配 v0.1.9 已实现，见 [docs/remote-knowledge.md](docs/remote-knowledge.md)，均待真机验证；PDF 与 embedding 模型未实现 |
 | 工具调用 / 快捷技能（计算器、日期时间、联网搜索、知识库检索，每轮最多 3 次） | v0.1.1 已实现，待真机验证；联网搜索保持默认关闭 |
 | 对话体验：重生成/编辑重发、复制、代码块复制、长消息折叠、多图与拍照、会话重命名/置顶/导出 | v0.1.1 已实现，待真机验证 |
 | 备份与恢复（ZIP + manifest 校验、合并/替换、自动回滚，不含模型权重） | v0.1.1 已实现，待真机验证 |

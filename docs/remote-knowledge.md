@@ -1,6 +1,6 @@
 # 远程知识库绑定与检索调优
 
-> 适用版本：PocketAI 0.1.6（versionCode 7）
+> 适用版本：PocketAI 0.1.9（versionCode 10）
 > 范围：在现有本地知识库（core/rag：FTS4 + 中文 bigram）上增加远程知识库绑定、
 > 统一检索调用与召回率调优。**不做模型权重微调**——本地检索仍是
 > 纯 Kotlin/FTS，没有 embedding 或 reranker 模型；“微调”指检索策略、评分权重与融合参数的
@@ -36,7 +36,8 @@
 | Dify | `https://api.dify.ai/v1`（或自建 `/v1`） | `POST {base}/datasets/{数据集ID}/retrieve` | `query`、`retrieval_model{search_method:"hybrid_search", top_k, score_threshold_enabled, score_threshold, reranking_enable:false}` | `records[].segment.{content,document.name,position}`、`record.score` |
 | FastGPT | 服务根地址，如 `https://fastgpt.example.com` | `POST {base}/api/core/dataset/searchTest` | `datasetId`、`text`、`limit`、`similarity`、`searchMode:"mixedRecall"`、`usingReRank:false` | `data.list[]` 的 `a/q/content`、`sourceName`、`score`（数字或 `[{value}]` 数组）；`code != 200` 视为错误 |
 | RAGFlow | 服务根地址，如 `http://192.168.1.10:9380` | `POST {base}/api/v1/retrieval` | `question`、`dataset_ids:[id]`、`top_k`、`similarity_threshold`、`vector_similarity_weight:0.3` | `data.chunks[]` 的 `content`、`document_keyword/docnm_kwd/document_name`、`similarity`、`position`；HTTP 200 但 `code != 0` 也视为错误 |
-| 通用 HTTP JSON | **完整检索地址**（POST） | `POST {base}` | `{query, knowledge_base_id?, top_k, score_threshold}` | 兼容 `results`/`hits`/`chunks` 数组、`data` 数组、`data.{results,hits,chunks,list}`；条目 `content/text/chunk/segment.content/q+a`，标题 `documentName/document_name/docName/document.title/title/document.name/sourceName`，分数 `score/similarity/relevance/confidence` |
+| 知渊 ZHIYUAN | **服务根地址**，如 `http://192.168.5.2:18760`（也可粘贴完整的 `/api/search` 或 `/api/kbs`，会自动归一化） | 检索 `POST {base}/api/search`；解析库名时 `GET {base}/api/kbs` | `{kb_id, query, top_k}`；`kb_id` 可以是知识库 id 或名称（「默认知识库」会按 `/api/kbs` 解析为 `kb_default`），留空默认 `kb_default` | `results[]` 的 `content/snippet`、`doc_title`、`chunk_id`、`seq`、`score` |
+| 通用 HTTP JSON | **完整检索地址**（POST） | `POST {base}` | `{query, knowledge_base_id?, top_k, score_threshold}` | 兼容 `results`/`hits`/`chunks` 数组、`data` 数组、`data.{results,hits,chunks,list}`；条目 `content/text/chunk/segment.content/q+a`，标题 `documentName/document_name/docName/document.title/title/document.name/sourceName/doc_title`，分数 `score/similarity/relevance/confidence`，块号兼容 `seq` |
 
 通用 HTTP JSON 最小契约示例：
 
@@ -59,6 +60,14 @@ Content-Type: application/json
 分数归一化：0..1 透传；1..100 视作百分制除以 100；其余夹到 0..1；缺失为 `null`（不按阈值过滤）。
 远程命中只保存引用所需字段（远程 ID、文档名、块号、文本、分数），不把远程全文落盘；绑定本身只保存
 连接/库 ID 与检索参数。
+
+### 知渊 ZHIYUAN 对接说明
+
+- 知渊服务默认部署在路由器 `http://<路由器IP>:18760`（如 `http://192.168.5.2:18760`）；**连接平台必须选「知渊 ZHIYUAN」**，地址填服务根地址，不要用「通用 HTTP JSON」填根地址或 `/api/kbs` 之类的 GET 接口。
+- 检索接口：`POST /api/search`，请求 JSON `{"kb_id":"kb_default","query":"问题","top_k":6}`，响应 `{"query":...,"took_ms":...,"results":[{"chunk_id":7,"doc_title":"部署手册","seq":2,"content":"...","score":0.73}]}`。
+- 知识库列表：`GET /api/kbs` 返回 `{"items":[{"id":"kb_default","name":"默认知识库",...}]}`。用户在「远程知识库 ID」里填名称（如「默认知识库」）或留空时，客户端先调用该接口解析出真实 `kb_id`（按 baseUrl+输入缓存），再请求 `/api/search`；填 `kb_default` 可跳过列表请求。未找到名称时错误信息会列出可用知识库。
+- 知渊 `/api/search` 的 `score_threshold` 不在请求体中；绑定里的「远程相似度阈值」仍会在客户端按返回的 `score` 过滤（默认 0.20，知渊默认 `min_score` 约 0.12，如结果被过滤可调低绑定阈值）。
+- **HTTP 405「该接口不支持 POST 方法」**：这是知渊收到 POST 的路径不是 `/api/search`（常见于填了根地址、`/api/kbs`、`/api/kbs/{id}/documents` 等 GET 接口，或旧版通用 HTTP JSON 连接）。请编辑该连接，平台选「知渊 ZHIYUAN」，地址改为 `http://<路由器IP>:18760`，远程知识库填 `kb_default` / `默认知识库` 或留空，再点「测试并绑定」。新版通用 HTTP JSON 遇到 405 也会在错误信息里给出该提示。
 
 ## 3. 数据与隐私
 

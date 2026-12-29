@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="dsh-design" content="app 390x844">
+<title>对话 · PocketAI</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .chat-wrap { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-bottom: 8px; }
+  .transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px 0 12px; scrollbar-width: none; }
+  .transcript::-webkit-scrollbar { display: none; }
+  .welcome { padding: 18px 16px 16px; }
+  .welcome .tile { width: 42px; height: 42px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); display: flex; align-items: center; justify-content: center; }
+  .welcome .eyebrow { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; color: var(--primary); margin-top: 14px; text-transform: uppercase; font-weight: 600; }
+  .welcome h2 { font-size: 18px; font-weight: 700; margin-top: 4px; }
+  .welcome p { font-size: 12.5px; color: var(--muted); line-height: 1.55; margin-top: 6px; }
+  .welcome .tags { display: flex; gap: 6px; margin-top: 12px; }
+  .chat-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .chat-status .text { font-size: 11.5px; color: var(--muted); }
+  .msg-user { align-self: flex-end; max-width: 84%; background: var(--primary); color: #fff; border-radius: 18px 18px 6px 18px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; }
+  .msg-ai { align-self: flex-start; max-width: 94%; }
+  .msg-ai .who { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); margin-bottom: 5px; }
+  .msg-ai .who .dot { background: var(--accent); }
+  .msg-ai .card { padding: 13px; font-size: 13px; line-height: 1.7; }
+  .msg-ai .cite { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--muted); }
+  .msg-ai .cite b { display: block; color: var(--primary-dark); margin-bottom: 2px; font-size: 10px; }
+  .composer { flex: none; padding-top: 2px; }
+  .actions-row { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
+  .actions-row .mono { margin-left: auto; font-size: 10px; letter-spacing: .04em; }
+  .quick-tools { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+  .quick-tools::-webkit-scrollbar { display: none; }
+  .tool-chip { flex: none; background: var(--surface); border: 1px solid var(--border); color: var(--muted); border-radius: 100px; padding: 5px 10px; font-size: 10.5px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+  .tool-chip.active { background: var(--primary-soft); border-color: transparent; color: var(--primary-dark); }
+  .input-row { display: flex; align-items: flex-end; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 25px; padding: 5px 5px 5px 6px; box-shadow: 0 1px 2px rgb(23 36 29 / .05); }
+  .input-row textarea { flex: 1; min-height: 44px; border: 0; outline: 0; resize: none; background: transparent; padding: 9px 8px 9px 12px; font: 15px/1.45 var(--sans); color: var(--text); }
+  .input-row textarea::placeholder { color: var(--subtle); }
+  .round-btn { width: 44px; height: 44px; border-radius: 50%; background: var(--surface-soft); color: var(--muted); display: flex; align-items: center; justify-content: center; flex: none; }
+  .round-btn.send { width: 44px; height: 44px; background: var(--primary); color: #fff; }
+  .round-btn .ic { width: 20px; height: 20px; }
+</style>
+</head>
+<body>
+  <div class="statusbar"><span>09:41</span><span class="status-icons"><span class="signal-bars"><i></i><i></i><i></i><i></i></span><span class="mono tiny">5G</span><span class="battery">78</span></span></div>
+
+  <main class="content chat-wrap">
+    <div class="app-header">
+      <div>
+        <h1>对话</h1>
+      </div>
+      <a class="btn primary sm header-action" href="chat.html">＋ 新对话</a>
+    </div>
+
+    <div class="transcript">
+      <div class="chat-status note-banner">
+        <span class="text">尚未加载模型</span>
+        <span class="pill muted">本地推理</span>
+      </div>
+
+      <div class="card welcome">
+        <div class="tile"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg></div>
+        <div class="eyebrow">Offline Chat</div>
+        <h2>开始一段本地对话</h2>
+        <p>先在「模型」页下载或导入 GGUF。对话、附件、会话历史和声音参考都只保存在这台手机上，只有你主动下载模型时才会联网。</p>
+        <div class="tags"><span class="pill green">本地推理</span><span class="pill blue">默认 NPU</span></div>
+      </div>
+
+    </div>
+
+    <div class="composer">
+      <div class="actions-row">
+        <span class="chip error">停止</span>
+        <span class="chip muted">清空会话</span>
+        <span class="mono subtle">LOCAL ONLY</span>
+      </div>
+      <div class="quick-tools">
+        <span class="tool-chip active"><svg class="ic xs"><use href="icons.svg#ic-tabler-database-outline"></use></svg>知识库：无 ▾</span>
+        <span class="tool-chip">计算</span>
+        <span class="tool-chip">时间</span>
+        <span class="tool-chip">搜索</span>
+        <span class="tool-chip">知识库检索</span>
+      </div>
+      <div class="input-row">
+        <textarea rows="1" placeholder="输入消息…" aria-label="输入消息"></textarea>
+        <button class="round-btn" aria-label="添加附件"><svg class="ic"><use href="icons.svg#ic-tabler-plus-outline"></use></svg></button>
+        <button class="round-btn send" aria-label="发送消息"><svg class="ic"><use href="icons.svg#ic-tabler-send-outline"></use></svg></button>
+      </div>
+    </div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <a class="nav-item active" href="chat.html"><svg class="ic"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>对话</span></a>
+    <a class="nav-item" href="models.html"><svg class="ic"><use href="icons.svg#ic-tabler-package-outline"></use></svg><span>模型</span></a>
+    <a class="nav-item" href="device.html"><svg class="ic"><use href="icons.svg#ic-tabler-device-mobile-outline"></use></svg><span>设备</span></a>
+    <a class="nav-item" href="benchmark.html"><svg class="ic"><use href="icons.svg#ic-tabler-gauge-outline"></use></svg><span>基准</span></a>
+    <a class="nav-item" href="settings.html"><svg class="ic"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+  </nav>
+</body>
+</html>
