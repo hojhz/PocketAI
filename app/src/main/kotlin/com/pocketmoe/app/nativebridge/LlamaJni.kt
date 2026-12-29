@@ -25,6 +25,8 @@ object LlamaJni {
         backend: Int,
         mtpEnabled: Boolean,
         mtpDraftMax: Int,
+        kvCacheMode: Int,
+        prefixCacheEnabled: Boolean,
     ): Long
 
     external fun nativeIsBackendAvailable(backend: Int): Boolean

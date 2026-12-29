@@ -1,5 +1,13 @@
 # 更新日志
 
+## v0.1.8 — 开发预览（KV Cache 量化、前缀缓存与上下文压缩）
+
+- 可配置 KV Cache 量化：设置 → 缓存与上下文的 `KV Cache 量化` 可选「自动（CPU Q8_0 / 其它 F16，保持原有默认）」「F16（关闭）」「Q8_0」「Q4_0」；显式量化模式对所有后端尝试启用 Flash Attention + `offload_kqv`，初始化失败自动回退 F16/AUTO 一次，实际生效类型用于缓存键。下次加载模型生效
+- 前缀缓存：设置 → 缓存与上下文新增「启用前缀缓存」开关（默认开），关闭后禁用内存前缀复用与磁盘 prompt cache 读写；prompt cache 文件名加入实际 KV 类型（`-b{backend}-c{n_ctx}-k{kv_type}`），切换 KV 量化模式/上下文/后端不会误命中旧缓存；旧的无 `-k` 缓存自然失效。MTP 开启时仍保持原有禁用前缀缓存的逻辑
+- 上下文压缩：设置 → 缓存与上下文新增「启用上下文压缩」开关（默认开）；对话超预算时把被挤掉的较早完整轮次压缩成确定性的提取式摘要（每条角色标签 + 截断摘录、优先最近要点、注明省略条数），用当前模型 tokenizer 验证预算后插到保留历史之前；放不下时回退为原来的直接折叠；摘要不写回会话存储，原始消息仍完整保留。状态提示由“已折叠”变为“已压缩 N 条较早消息为摘要（M 字）”
+- JNI `nativeLoadModel` 追加 `kvCacheMode: Int` 与 `prefixCacheEnabled: Boolean`；`LoadConfig`、`ChatViewModel`、`BenchmarkRunner` 与设置存储/备份恢复同步；新增 `KvCacheMode`、`ContextCompressor` 及单测
+- 版本号升级：`versionName 0.1.8`、`versionCode 9`；已安装 0.1.7 的用户打开应用会检查到本版本并弹窗提示更新（0.1.6 及更早版本需手动安装 0.1.7+）
+
 ## v0.1.7 — 开发预览（应用内在线更新）
 
 - 启动检查更新：冷启动时异步请求 GitHub `hojhz/PocketAI` 最新 Release；仅当正式版本号严格大于本机 `VERSION_NAME`（忽略 draft/pre-release）时弹窗，显示当前版本→新版本、更新说明与安装包大小；离线、限流或无更新时静默

@@ -1,7 +1,7 @@
 # PocketMoE 实现状态
 
-状态日期：2026-12-28。对应蓝图《PocketMoE 12G：开源端侧 AI 应用蓝图》的 v0.1 范围，
-当前版本 0.1.7（versionCode 8）。
+状态日期：2026-12-29。对应蓝图《PocketMoE 12G：开源端侧 AI 应用蓝图》的 v0.1 范围，
+当前版本 0.1.8（versionCode 9）。
 
 ## 已落地的代码
 
@@ -94,3 +94,19 @@
 - 验证：`testCpuDebugUnitTest` 305 项通过（新增 `AppUpdateParserTest` 11 项），0 失败；`lintCpuDebug` 0 error / 21 warning；`assembleUnifiedRelease` 成功；`zipalign -P 16` 与 `apksigner verify` 通过（v3 签名，证书 SHA-256 `395462bd…0e8e6`）。
 - 发布包：`dist/PocketAI-0.1.7.apk`（arm64-v8a，36,056,268 B，SHA-256 `d08f8b7112aaf2f5973762a704daeb7ed6cefc1a1f495db183068361cff55def`）；GitHub Release `v0.1.7` 上传 `PocketAI-0.1.7.apk` 与 `SHA256SUMS.txt`。
 - 在线更新从 `0.1.7` 起生效：`0.1.6` 及更早版本没有检查逻辑，需手动安装 `0.1.7`；之后发布 `0.1.8+` 时，`0.1.7` 用户冷启动会收到更新弹窗；更新弹窗、安装权限页、系统安装器与覆盖安装待真机验证。
+
+## 2026-12-29 新增（已纳入 v0.1.8）
+
+- KV Cache 量化：设置 → 缓存与上下文新增「自动 / F16 / Q8_0 / Q4_0」选择；原生层按模式设置 `type_k/type_v`（量化模式启用 Flash Attention、`offload_kqv`），初始化失败回退 F16/AUTO，记录实际 KV 类型；JNI `nativeLoadModel` 追加 `kvCacheMode`。
+- 前缀缓存：新增「启用前缀缓存」开关（控制内存前缀复用与磁盘 prompt cache 读写，默认开）；prompt cache 文件名加入后端、上下文长度与实际 KV 类型，切换量化模式不再误用旧缓存；MTP 仍保持禁用前缀缓存。
+- 上下文压缩：新增 `ContextCompressor`（提取式摘要、预算校验、放不下回退直接折叠，不调用模型、不修改原始会话）；`ChatViewModel` 超预算分支在开关开启时改用压缩，并更新上下文提示。
+- 设置项 `kv_cache_mode`、`prefix_cache_enabled`、`context_compression_enabled` 自动保存并随备份恢复；`BenchmarkRunner` 同步使用新 LoadConfig 参数。
+- 验证：`ContextCompressorTest` 17 项、`KvCacheModeTest` 2 项通过；全量 `testCpuDebugUnitTest` **324 项通过**，0 失败；`lintCpuDebug` 0 error / 21 warning；Rust `cargo check --offline --target aarch64-linux-android` 通过（host `cargo test` 因本机缺 MSVC 链接器未能执行）。真机量化推理与长对话压缩质量待验证。详见 [cache-and-context.md](cache-and-context.md)。
+
+## 0.1.8 发布状态（2026-12-29）
+
+- 版本：`versionName 0.1.8`、`versionCode 9`；`CHANGELOG.md` 与 README 已同步。
+- 内容：可配置 KV Cache 量化（自动/F16/Q8_0/Q4_0，初始化失败回退 F16）、前缀缓存开关与按后端/上下文/实际 KV 类型隔离的 prompt cache 键、超预算提取式上下文压缩；继承 0.1.7 的在线更新与 0.1.6 的远程知识库/Skill 导入。
+- 验证：`testCpuDebugUnitTest` 324 项通过（新增 `ContextCompressorTest` 17 项、`KvCacheModeTest` 2 项），0 失败；`lintCpuDebug` 0 error / 21 warning；Rust `cargo check --offline --target aarch64-linux-android` 通过并重新构建原生库；`assembleUnifiedRelease` 成功；`zipalign -P 16` 与 `apksigner verify` 通过（v3 签名，证书 SHA-256 `395462bd…0e8e6`）。
+- 发布包：`dist/PocketAI-0.1.8.apk`（arm64-v8a，36,076,748 B，SHA-256 `66442325e8791217eee8d8b28a1c625c2b59f61247be94aef7a997d372ef8960`）；GitHub Release `v0.1.8` 上传 `PocketAI-0.1.8.apk` 与 `SHA256SUMS.txt`。
+- 已安装 0.1.7 的用户：打开应用会通过内置在线更新检查到 `v0.1.8` 并弹窗提示更新；0.1.6 及更早版本不含在线更新逻辑，需手动安装 0.1.7 或更高版本。量化推理与长对话压缩质量待真机验证。

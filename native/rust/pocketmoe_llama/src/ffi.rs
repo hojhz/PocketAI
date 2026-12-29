@@ -46,9 +46,17 @@ pub const BACKEND_OPENCL: i32 = 2;
 
 pub const GGML_BACKEND_DEVICE_TYPE_CPU: c_int = 0;
 pub const GGML_TYPE_F16: c_int = 1;
+pub const GGML_TYPE_Q4_0: c_int = 2;
 pub const GGML_TYPE_Q8_0: c_int = 8;
 pub const LLAMA_FLASH_ATTN_TYPE_AUTO: c_int = -1;
 pub const LLAMA_FLASH_ATTN_TYPE_ENABLED: c_int = 1;
+
+// pure.rs mirrors these ggml type ids for its FFI-free KV cache planner.
+const _: () = {
+    assert!(GGML_TYPE_F16 == crate::pure::KV_TYPE_F16);
+    assert!(GGML_TYPE_Q4_0 == crate::pure::KV_TYPE_Q4_0);
+    assert!(GGML_TYPE_Q8_0 == crate::pure::KV_TYPE_Q8_0);
+};
 
 /// llama.h: enum llama_process_type { LLAMA_PROCESS_TYPE_ENCODE, LLAMA_PROCESS_TYPE_DECODE }.
 /// So DECODE is 1 in the pinned headers (not 0).

@@ -203,7 +203,9 @@ struct NativeState {
     prompt_cache_path: Option<PathBuf>,
     cache_backend: i32,
     cache_n_ctx: u32,
+    cache_kv_type: i32,
     cache_dirty: bool,
+    prefix_cache_enabled: bool,
     last_prompt_bytes: Vec<u8>,
     last_prompt_tokens: Vec<llama_token>,
     mtp: Option<MtpState>,
@@ -225,7 +227,9 @@ impl NativeState {
             prompt_cache_path: None,
             cache_backend: -1,
             cache_n_ctx: 0,
+            cache_kv_type: -1,
             cache_dirty: false,
+            prefix_cache_enabled: true,
             last_prompt_bytes: Vec::new(),
             last_prompt_tokens: Vec::new(),
             mtp: None,
@@ -360,7 +364,9 @@ fn release_native_resources(state: &mut NativeState, has_logits: &AtomicBool) {
     state.prefix_cache_valid = false;
     state.cache_backend = -1;
     state.cache_n_ctx = 0;
+    state.cache_kv_type = -1;
     state.cache_dirty = false;
+    state.prefix_cache_enabled = true;
     state.last_prompt_bytes.clear();
     state.last_prompt_tokens.clear();
 }
@@ -1410,6 +1416,8 @@ unsafe fn native_load_model_impl(
     backend: jint,
     mtp_enabled: jboolean,
     mtp_draft_max: jint,
+    kv_cache_mode: jint,
+    prefix_cache_enabled: jboolean,
 ) -> jlong {
     let path = match jstring_to_utf8(env, jpath) {
         Some(path) => path,
@@ -1507,19 +1515,22 @@ unsafe fn native_load_model_impl(
         // per possible draft token (Qwen3.5 hybrid layers).
         context_params.n_rs_seq = mtp_draft_max as u32;
     }
-    // CPU-safe memory/bandwidth optimizations: Q8_0 KV cache + flash attention.
-    // If a particular build cannot initialize this combination, retry with
-    // the legacy F16/AUTO defaults before reporting failure.
-    let optimized_cpu_kv = backend == BACKEND_CPU;
-    if optimized_cpu_kv {
-        context_params.type_k = ffi::GGML_TYPE_Q8_0;
-        context_params.type_v = ffi::GGML_TYPE_Q8_0;
+    // Configurable KV cache quantization. Auto keeps the historical defaults
+    // (CPU -> Q8_0, accelerators -> F16); explicit quantized modes are tried
+    // on every backend. If a build cannot initialize the quantized combination,
+    // retry once with the legacy F16/AUTO defaults before reporting failure.
+    let mut effective_kv_type = pure::select_kv_type(kv_cache_mode, backend);
+    let quantized_kv = pure::kv_type_is_quantized(effective_kv_type);
+    if quantized_kv {
+        context_params.type_k = effective_kv_type;
+        context_params.type_v = effective_kv_type;
         context_params.flash_attn_type = ffi::LLAMA_FLASH_ATTN_TYPE_ENABLED;
         context_params.offload_kqv = true;
     }
 
     let mut context = ffi::llama_init_from_model(model, context_params);
-    if context.is_null() && optimized_cpu_kv {
+    if context.is_null() && quantized_kv {
+        effective_kv_type = pure::KV_TYPE_F16;
         context_params.type_k = ffi::GGML_TYPE_F16;
         context_params.type_v = ffi::GGML_TYPE_F16;
         context_params.flash_attn_type = ffi::LLAMA_FLASH_ATTN_TYPE_AUTO;
@@ -1563,6 +1574,8 @@ unsafe fn native_load_model_impl(
         state.context = context;
         state.cache_backend = backend;
         state.cache_n_ctx = requested_context as u32;
+        state.cache_kv_type = effective_kv_type;
+        state.prefix_cache_enabled = prefix_cache_enabled != 0;
         state.mtp = mtp_state;
         let vocab = ffi::llama_model_get_vocab(model);
         if vocab.is_null() {
@@ -2067,8 +2080,10 @@ unsafe fn native_start_prompt_with_images_impl(
         state.cache_dirty = false;
         state.last_prompt_bytes.clear();
         state.last_prompt_tokens.clear();
-        if let Some(cache_path) = effective_cache_path(&state) {
-            let _ = std::fs::remove_file(cache_path);
+        if state.prefix_cache_enabled {
+            if let Some(cache_path) = effective_cache_path(&state) {
+                let _ = std::fs::remove_file(cache_path);
+            }
         }
         if !state.sampler.is_null() {
             ffi::llama_sampler_free(state.sampler);
@@ -2290,7 +2305,7 @@ unsafe fn native_start_prompt_impl(
     // Always re-evaluate at least the last token so fresh logits exist.
     let mtp_loaded = state.mtp.is_some();
     let memory = ffi::llama_get_memory(state.context);
-    let mut common = if mtp_loaded {
+    let mut common = if mtp_loaded || !state.prefix_cache_enabled {
         0
     } else if state.prefix_cache_valid {
         pure::common_prefix_len(&state.cached_tokens, &tokens)
@@ -2688,11 +2703,12 @@ fn effective_cache_path(state: &NativeState) -> Option<PathBuf> {
         name.as_ref(),
         state.cache_backend,
         state.cache_n_ctx,
+        state.cache_kv_type,
     )))
 }
 
 unsafe fn try_load_prompt_cache(state: &mut NativeState) -> bool {
-    if state.mtp.is_some() {
+    if !state.prefix_cache_enabled || state.mtp.is_some() {
         return false;
     }
     let path = match effective_cache_path(state) {
@@ -2769,6 +2785,9 @@ unsafe fn native_set_prompt_cache_path_impl(
         set_error("engine is not initialized");
         return JNI_FALSE;
     }
+    if !state.prefix_cache_enabled {
+        return JNI_FALSE;
+    }
     state.prompt_cache_path = Some(PathBuf::from(path));
     if state.mtp.is_some() {
         return JNI_FALSE;
@@ -2790,6 +2809,7 @@ unsafe fn native_save_prompt_cache_impl(handle: jlong) -> jboolean {
     let state = lock(&engine.command_mutex);
     if engine.closing.load(Ordering::Acquire)
         || state.context.is_null()
+        || !state.prefix_cache_enabled
         || state.mtp.is_some()
         || !state.prefix_cache_valid
         || state.cache_dirty
@@ -3082,6 +3102,8 @@ pub unsafe extern "system" fn Java_com_pocketmoe_app_nativebridge_LlamaJni_nativ
     backend: jint,
     mtp_enabled: jboolean,
     mtp_draft_max: jint,
+    kv_cache_mode: jint,
+    prefix_cache_enabled: jboolean,
 ) -> jlong {
     match catch_unwind(AssertUnwindSafe(|| unsafe {
         native_load_model_impl(
@@ -3093,6 +3115,8 @@ pub unsafe extern "system" fn Java_com_pocketmoe_app_nativebridge_LlamaJni_nativ
             backend,
             mtp_enabled,
             mtp_draft_max,
+            kv_cache_mode,
+            prefix_cache_enabled,
         )
     })) {
         Ok(result) => result,

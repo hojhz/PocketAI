@@ -23,6 +23,7 @@ import com.pocketmoe.app.MainActivity
 import com.pocketmoe.app.R
 import com.pocketmoe.app.appContainer
 import com.pocketmoe.app.nativebridge.LlamaJni
+import com.pocketmoe.app.core.runtime.KvCacheMode
 import kotlin.math.roundToInt
 import java.util.Locale
 
@@ -97,6 +98,9 @@ class SettingsFragment : Fragment() {
         root.addView(ctx.sectionHeader("投机解码", "MTP · 实验"))
         root.addView(ctx.buildMtpCard().also { mtpStatsLabel = it.findViewById(MTP_STATS_VIEW_ID) })
         refreshMtpStats()
+
+        root.addView(ctx.sectionHeader("缓存与上下文", "KV · PREFIX · COMPRESS"))
+        root.addView(ctx.buildMemoryCard())
 
         root.addView(ctx.sectionHeader("系统提示词"))
         root.addView(ctx.buildSystemPromptCard())
@@ -645,6 +649,78 @@ class SettingsFragment : Fragment() {
             label("MTP 统计：暂无（加载模型并对话后显示）", 10f, COLOR_MUTED).apply {
                 id = MTP_STATS_VIEW_ID
                 setPadding(0, dp(10), 0, 0)
+            },
+        )
+    }
+
+    private fun Context.buildMemoryCard(): LinearLayout = card().apply {
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(14)
+        addView(label("KV Cache 量化", 13f, COLOR_TEXT, bold = true))
+        addView(
+            label(
+                "Q8_0 将 KV Cache 从 FP16 降到 8 bit（约省一半 KV 内存/显存）；Q4_0 更省但精度损失更大。量化模式会启用 Flash Attention；若当前后端初始化失败会自动回退 F16。下次加载模型生效。",
+                10f,
+                COLOR_MUTED,
+            ).apply { setPadding(0, dp(4), 0, dp(8)) },
+        )
+        addView(
+            RadioGroup(this@buildMemoryCard).apply {
+                orientation = LinearLayout.HORIZONTAL
+                contentDescription = "KV Cache 量化模式"
+                val current = KvCacheMode.fromKey(appContainer.settings.kvCacheMode)
+                for (mode in KvCacheMode.entries) {
+                    addView(
+                        RadioButton(this@buildMemoryCard).apply {
+                            id = View.generateViewId()
+                            text = when (mode) {
+                                KvCacheMode.AUTO -> "自动"
+                                KvCacheMode.F16 -> "F16"
+                                KvCacheMode.Q8_0 -> "Q8_0"
+                                KvCacheMode.Q4_0 -> "Q4_0"
+                            }
+                            textSize = 13f
+                            setTextColor(COLOR_TEXT)
+                            isChecked = mode == current
+                            contentDescription = mode.label
+                            setOnCheckedChangeListener { _, checked ->
+                                if (!checked) return@setOnCheckedChangeListener
+                                appContainer.settings.kvCacheMode = mode.key
+                                setStatus("KV Cache 量化：${mode.label}，下次加载模型生效", COLOR_PRIMARY)
+                            }
+                        },
+                    )
+                }
+            },
+        )
+        addView(
+            label(
+                "自动：CPU 用 Q8_0，Hexagon / OpenCL 保持 F16。",
+                10f,
+                COLOR_MUTED,
+            ).apply { setPadding(0, dp(2), 0, dp(10)) },
+        )
+        addView(
+            toolSwitchRow(
+                title = "启用前缀缓存",
+                subtitle = "同会话复用系统提示词/历史回复的 KV 前缀，并在释放会话时写盘，下次加载同一模型/后端/上下文/KV 类型时恢复；MTP 开启时仍禁用前缀缓存。下次加载模型生效。",
+                checked = appContainer.settings.prefixCacheEnabled,
+            ) { checked ->
+                appContainer.settings.prefixCacheEnabled = checked
+                setStatus(
+                    if (checked) "前缀缓存已开启，下次加载模型生效" else "前缀缓存已关闭，下次加载模型生效",
+                    COLOR_PRIMARY,
+                )
+            },
+        )
+        addDivider(this@buildMemoryCard)
+        addView(
+            toolSwitchRow(
+                title = "启用上下文压缩",
+                subtitle = "对话超出上下文预算时，把最早被挤掉的完整轮次压缩成确定性的提取式摘要（不调用模型），保留最近对话；摘要放不下时回退为原来的直接折叠。下次生成生效。",
+                checked = appContainer.settings.contextCompressionEnabled,
+            ) { checked ->
+                appContainer.settings.contextCompressionEnabled = checked
+                setStatus(if (checked) "上下文压缩已开启" else "上下文压缩已关闭", COLOR_PRIMARY)
             },
         )
     }

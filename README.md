@@ -6,9 +6,9 @@ PocketAI是一个面向小内存 Android 旗舰手机的本地大模型运行时
 
 ## 当前状态
 
-`v0.1.7` 开发预览（`versionCode 8`）。在 v0.1.6（**远程知识库绑定与统一检索调优**、局域网 `http://` 端点、**预设助手导入提示词型 Skill**）基础上，新增
-**应用内在线更新**：打开应用时异步检查 GitHub 最新 Release，有新版本则弹窗显示更新说明；用户确认后下载 APK、校验 SHA-256 与大小，再交给系统安装器（首次需授权“安装未知应用”）。
-详细说明见 [docs/online-update.md](docs/online-update.md)、[docs/remote-knowledge.md](docs/remote-knowledge.md) 与 [docs/skill-import.md](docs/skill-import.md)；
+`v0.1.8` 开发预览（`versionCode 9`）。在 v0.1.7（**应用内在线更新**：启动检查 GitHub Release、更新弹窗、下载校验后调用系统安装器）基础上，新增
+**KV Cache 量化 / 前缀缓存 / 上下文压缩**：设置页可选择 KV Cache 自动/F16/Q8_0/Q4_0（量化失败自动回退 F16）；前缀缓存可开关且缓存键包含后端/上下文/实际 KV 类型；超预算时自动把较早消息压缩为确定性提取式摘要并校验 token 预算。
+详细说明见 [docs/cache-and-context.md](docs/cache-and-context.md)、[docs/online-update.md](docs/online-update.md)、[docs/remote-knowledge.md](docs/remote-knowledge.md) 与 [docs/skill-import.md](docs/skill-import.md)；
 JVM 单测与构建结果见 [docs/implementation-status.md](docs/implementation-status.md)，真机验证尚未执行。
 
 | 能力 | 状态 |
@@ -34,6 +34,7 @@ JVM 单测与构建结果见 [docs/implementation-status.md](docs/implementation
 | 备份与恢复（ZIP + manifest 校验、合并/替换、自动回滚，不含模型权重） | v0.1.1 已实现，待真机验证 |
 | 应用内在线更新（启动检查 GitHub Release、发现新版本弹窗、显示进度下载、SHA-256 校验、系统安装器） | v0.1.7 已实现，待真机验证；见 [docs/online-update.md](docs/online-update.md) |
 | MTP 投机解码（设置开关、Qwen3.5-4B MTP 目录、Rust MTP 草稿/验证循环） | v0.1.4 已实现，待真机验证 |
+| KV Cache 量化 / 前缀缓存 / 上下文压缩（设置 → 缓存与上下文：自动/F16/Q8_0/Q4_0、前缀缓存开关与缓存键隔离、超预算提取式摘要压缩） | v0.1.8 已实现，待真机验证；见 [docs/cache-and-context.md](docs/cache-and-context.md) |
 | Vulkan GPU、9B 实验档 | v0.2 计划，未实现 |
 | Qwen4-35B-A3B MoE 流式加载 | 研究轨道，未实现 |
 
@@ -136,6 +137,7 @@ PocketMoE/
 - [docs/remote-knowledge.md](docs/remote-knowledge.md) — 远程知识库绑定、统一检索、召回调优与实测指标
 - [docs/skill-import.md](docs/skill-import.md) — 预设助手导入提示词型 Skill（SKILL.md / ZIP）格式与字段
 - [docs/online-update.md](docs/online-update.md) — 应用内在线更新：检查、弹窗、下载校验与系统安装器流程
+- [docs/cache-and-context.md](docs/cache-and-context.md) — KV Cache 量化、前缀缓存与上下文压缩的设计、开关与验证
 
 ## 许可证
 

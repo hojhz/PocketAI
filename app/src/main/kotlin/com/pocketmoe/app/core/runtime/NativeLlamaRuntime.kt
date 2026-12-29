@@ -91,6 +91,8 @@ class NativeLlamaRuntime : RuntimePort {
                     nativeId,
                     config.mtpEnabled,
                     config.mtpDraftMax,
+                    KvCacheMode.fromKey(config.kvCacheMode).nativeCode,
+                    config.prefixCacheEnabled,
                 )
             }
             if (handle != 0L) {

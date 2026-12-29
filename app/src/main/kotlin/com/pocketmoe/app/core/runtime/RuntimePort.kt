@@ -46,6 +46,10 @@ data class LoadConfig(
     val mtpEnabled: Boolean = false,
     /** Max draft tokens per MTP round, clamped to 1..3 by the native layer. */
     val mtpDraftMax: Int = 3,
+    /** KV Cache quantization mode: auto / f16 / q8_0 / q4_0 (see [KvCacheMode]). */
+    val kvCacheMode: String = KvCacheMode.AUTO.key,
+    /** Reuse the KV prefix in memory and load/save per-conversation prompt cache files. */
+    val prefixCacheEnabled: Boolean = true,
 )
 
 /** One packed RGB888 image (3 bytes per pixel, row-major) to send with a prompt. */

@@ -102,6 +102,21 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt("mtp_draft_max", 3).coerceIn(1, 3)
         set(v) = prefs.edit().putInt("mtp_draft_max", v.coerceIn(1, 3)).apply()
 
+    /** KV Cache 量化：auto / f16 / q8_0 / q4_0。下次加载模型生效。 */
+    var kvCacheMode: String
+        get() = prefs.getString("kv_cache_mode", "auto")?.takeIf { it in KV_CACHE_MODES } ?: "auto"
+        set(v) = prefs.edit().putString("kv_cache_mode", v.takeIf { it in KV_CACHE_MODES } ?: "auto").apply()
+
+    /** 前缀缓存：同会话 KV 前缀复用 + 每会话磁盘 prompt cache。下次加载模型生效。 */
+    var prefixCacheEnabled: Boolean
+        get() = prefs.getBoolean("prefix_cache_enabled", true)
+        set(v) = prefs.edit().putBoolean("prefix_cache_enabled", v).apply()
+
+    /** 上下文压缩：超预算时把较早消息压缩为提取式摘要而不是直接丢弃。默认开启。 */
+    var contextCompressionEnabled: Boolean
+        get() = prefs.getBoolean("context_compression_enabled", true)
+        set(v) = prefs.edit().putBoolean("context_compression_enabled", v).apply()
+
     /** Snapshot of all settings for backups; never contains credentials (the app has none). */
     fun exportMap(): Map<String, Any?> {
         val out = LinkedHashMap<String, Any?>()
@@ -135,11 +150,12 @@ class SettingsStore(context: Context) {
                 }
                 "web_search_enabled", "tts_auto_speak", "download_use_mirror",
                 "tool_calculator_enabled", "tool_datetime_enabled",
-                "tool_knowledge_enabled", "mtp_enabled" -> {
+                "tool_knowledge_enabled", "mtp_enabled",
+                "prefix_cache_enabled", "context_compression_enabled" -> {
                     val flag = value as? Boolean ?: continue
                     editor.putBoolean(key, flag)
                 }
-                "stop_strings", "system_prompt", "backend_preference", "preset_tier" -> {
+                "stop_strings", "system_prompt", "backend_preference", "preset_tier", "kv_cache_mode" -> {
                     val text = value as? String ?: continue
                     editor.putString(key, text)
                 }
@@ -155,5 +171,6 @@ class SettingsStore(context: Context) {
 
     private companion object {
         const val KEY_UNCENSORED_MODELS = "uncensored_models"
+        val KV_CACHE_MODES = setOf("auto", "f16", "q8_0", "q4_0")
     }
 }

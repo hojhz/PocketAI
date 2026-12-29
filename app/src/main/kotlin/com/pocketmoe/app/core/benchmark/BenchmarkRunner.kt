@@ -232,6 +232,8 @@ class BenchmarkRunner(private val context: Context) {
                         backendPreference = preference,
                         mtpEnabled = settings.mtpEnabled,
                         mtpDraftMax = settings.mtpDraftMax,
+                        kvCacheMode = settings.kvCacheMode,
+                        prefixCacheEnabled = settings.prefixCacheEnabled,
                     ),
                 )
                 session = loaded

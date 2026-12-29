@@ -9,6 +9,7 @@ import com.pocketmoe.app.appContainer
 import com.pocketmoe.app.core.chat.AttachmentKind
 import com.pocketmoe.app.core.chat.ChatAttachment
 import com.pocketmoe.app.core.chat.ChatBudget
+import com.pocketmoe.app.core.chat.ContextCompressor
 import com.pocketmoe.app.core.chat.ImageRgbLoader
 import com.pocketmoe.app.core.data.ChatMessage
 import com.pocketmoe.app.core.data.Conversation
@@ -921,6 +922,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (conversationEpoch != turn.epoch) throw CancellationException("会话已清空")
                 var attempts = 0
                 var droppedCount = 0
+                var contextTrimNotice: String? = null
                 val promptBudget = ChatBudget.promptBudgetForImages(
                     contextSize,
                     genConfig.maxTokens,
@@ -955,10 +957,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                     maxParallel = preset.maxParallel,
                                     backendPreference = preference,
                                     mmProjPath = if (needVision) model.mmProjPath else null,
-                                    promptCachePath = cachePath,
+                                    promptCachePath = if (app.settings.prefixCacheEnabled) cachePath else null,
                                     excludeBackends = failedBackends.toSet(),
                                     mtpEnabled = app.settings.mtpEnabled && !needVision,
                                     mtpDraftMax = app.settings.mtpDraftMax,
+                                    kvCacheMode = app.settings.kvCacheMode,
+                                    prefixCacheEnabled = app.settings.prefixCacheEnabled,
                                 ),
                             )
                         }
@@ -982,6 +986,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
 
                     droppedCount = 0
+                    contextTrimNotice = null
                     val prompt = withContext(Dispatchers.IO) {
                         fun extraKnowledge(): String =
                             knowledgeBlocks.joinToString("\n\n") { it.first }
@@ -1000,11 +1005,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         var history = _messages.value
                         var promptText = makePrompt(history)
                         if (active.countTokens(promptText) > promptBudget) {
-                            val trimmed = ChatBudget.trimHistory(history, promptBudget) { candidate ->
-                                active.countTokens(makePrompt(candidate))
+                            if (app.settings.contextCompressionEnabled) {
+                                val compressed = ContextCompressor.compress(
+                                    history = history,
+                                    budget = promptBudget,
+                                    tokenCount = { candidate -> active.countTokens(makePrompt(candidate)) },
+                                )
+                                history = compressed.history
+                                droppedCount = compressed.droppedMessages
+                                contextTrimNotice = when {
+                                    compressed.usedSummary -> {
+                                        "已压缩 ${compressed.compressedMessages} 条较早消息为摘要（${compressed.summaryChars} 字）"
+                                    }
+                                    compressed.droppedMessages > 0 -> {
+                                        "已折叠 ${compressed.droppedMessages} 条较早消息"
+                                    }
+                                    else -> null
+                                }
+                            } else {
+                                val trimmed = ChatBudget.trimHistory(history, promptBudget) { candidate ->
+                                    active.countTokens(makePrompt(candidate))
+                                }
+                                history = trimmed.history
+                                droppedCount = trimmed.dropped
+                                contextTrimNotice = if (trimmed.dropped > 0) {
+                                    "已折叠 ${trimmed.dropped} 条较早消息"
+                                } else {
+                                    null
+                                }
                             }
-                            history = trimmed.history
-                            droppedCount = trimmed.dropped
                             promptText = makePrompt(history)
                         }
                         // Still too large: drop trailing knowledge blocks one by one
@@ -1046,8 +1075,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             knowledgeInjectedSuffix(knowledgeBlocks, knowledgeFailure)
                     }
                     toolNotice = if (toolRoundsUsed > 0) "工具调用 $toolRoundsUsed 次" else null
+                    val trimNotice = contextTrimNotice
                     turn.contextNotice = buildList {
-                        if (droppedCount > 0) add("已折叠 $droppedCount 条较早消息")
+                        if (!trimNotice.isNullOrBlank()) add(trimNotice)
+                        else if (droppedCount > 0) add("已折叠 $droppedCount 条较早消息")
                         searchNotice?.let(::add)
                         knowledgeNotice?.let(::add)
                         toolNotice?.let(::add)
